@@ -428,25 +428,30 @@ window.ECL = (function(){
 
   initThemeToggle();
 
-  /* cookie/consent bar — shown once until the visitor picks an option.
-     Stores the choice under ecl-consent ("all" | "essential"). */
+  /* cookie/consent modal — centered, shown once until the visitor picks
+     an option. Stores the choice under ecl-consent ("all" | "essential"). */
   function initCookies(){
 
     if(getConsent())
       return;
 
-    var bar = document.createElement("div");
-    bar.className = "cookiebar";
-    bar.setAttribute("role","region");
-    bar.setAttribute("aria-label","Aviso de cookies");
+    var box = document.createElement("div");
+    box.className = "cookiebar";
+    box.setAttribute("role","dialog");
+    box.setAttribute("aria-modal","true");
+    box.setAttribute("aria-label","Aviso de cookies");
 
-    var inner = document.createElement("div");
-    inner.className = "ck-inner";
+    var card = document.createElement("div");
+    card.className = "ck-card";
+
+    var title = document.createElement("p");
+    title.className = "ck-title";
+    title.textContent = "Utilização de cookies";
 
     var msg = document.createElement("p");
     msg.className = "ck-msg";
     msg.textContent =
-      "Cookies: este site usa apenas cookies essenciais " +
+      "Este site usa apenas cookies essenciais " +
       "(sessão, tema e preferências) — sem publicidade nem analítica de terceiros.";
 
     var acts = document.createElement("div");
@@ -464,19 +469,20 @@ window.ECL = (function(){
 
     function done(v){
       try{ localStorage.setItem(CONSENT_KEY, v); }catch(e){}
-      if(bar.parentNode)
-        bar.parentNode.removeChild(bar);
+      if(box.parentNode)
+        box.parentNode.removeChild(box);
     }
 
     ok.onclick = function(){ done("all"); };
     no.onclick = function(){ done("essential"); };
 
-    acts.appendChild(ok);
     acts.appendChild(no);
-    inner.appendChild(msg);
-    inner.appendChild(acts);
-    bar.appendChild(inner);
-    document.body.appendChild(bar);
+    acts.appendChild(ok);
+    card.appendChild(title);
+    card.appendChild(msg);
+    card.appendChild(acts);
+    box.appendChild(card);
+    document.body.appendChild(box);
 
   }
 

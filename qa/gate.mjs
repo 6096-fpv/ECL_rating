@@ -1252,9 +1252,11 @@ for(const [w,h] of widths){
     { id: 5, name: "Sala dos Professores", access_view: "all", access_publish: "user", access_reply: "user", created_at: "2026-10-12T09:00:00Z" }
   ];
   const stubProfiles = [
-    { id: "u1", username: "gate", role: "owner" },
+    { id: "u1", username: "gate", role: "owner",
+      created_at: "2026-01-01T00:00:00Z" },
     { id: "u2", username: "ana", role: "user",
-      muted_until: "2099-01-01T00:00:00Z", banned: false }
+      muted_until: "2099-01-01T00:00:00Z", banned: false,
+      created_at: new Date(Date.now() - 3 * 86400000).toISOString() }
   ];
   const stubAudit = [
     { id: 2, ts: "2026-10-13T10:05:00Z", actor: "gate", action: "user_set_role",
@@ -1325,13 +1327,31 @@ for(const [w,h] of widths){
         document.getElementById("statTeachers").textContent,
         document.getElementById("statRatings").textContent,
         document.getElementById("statComments").textContent,
-        document.getElementById("statForum").textContent
+        document.getElementById("statForum").textContent,
+        document.getElementById("statNewUsers").textContent,
+        (document.getElementById("newUsersRange") || {}).value
       ]
     }));
     log("admin panel enters (owner)",
       panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 8 && panel.tabsVisible,
       JSON.stringify(panel));
-    log("admin stats", panel.stats.join(",") === "30,2,1,1", panel.stats.join(","));
+    // u2 registered 3 days ago → in the 7d window, not older
+    log("admin stats", panel.stats.join(",") === "30,2,1,1,1,7", panel.stats.join(","));
+
+    // new-users range switch: 24h excludes the 3-day-old account
+    await browserPage.evaluate(() => {
+      const sel = document.getElementById("newUsersRange");
+      sel.value = "1";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const nu24 = await browserPage.evaluate(() =>
+      document.getElementById("statNewUsers").textContent);
+    log("admin new users 24h filter", nu24 === "0", nu24);
+    await browserPage.evaluate(() => {
+      const sel = document.getElementById("newUsersRange");
+      sel.value = "7";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
 
     // open teachers tab before table checks
     await browserPage.click('[onclick*="openTab(\'teachers\'"]');
@@ -2096,31 +2116,39 @@ if(THEME === "light"){
   const errs = await open(browserPage, "index.html", 1440, 900);
   const c0 = await browserPage.evaluate(() => {
     const b = document.querySelector(".cookiebar");
+    const card = b && b.querySelector(".ck-card");
+    const r = card ? card.getBoundingClientRect() : null;
     return {
       exists: !!b,
       txt: b ? b.textContent : "",
       okBtn: !!(b && b.querySelector(".ck-ok")),
       noBtn: !!(b && b.querySelector(".ck-no")),
       role: b ? b.getAttribute("role") : "",
+      modal: b ? b.getAttribute("aria-modal") : "",
+      centered: !!(r && Math.abs(
+        (r.top + r.bottom) / 2 - window.innerHeight / 2) < 6 &&
+        Math.abs((r.left + r.right) / 2 - window.innerWidth / 2) < 6),
+      backdrop: b ? getComputedStyle(b).backgroundColor : "",
       first: !!(document.body.firstElementChild &&
         document.body.firstElementChild.classList.contains("skip"))
     };
   });
-  log("cookie bar shows (no consent)",
-    c0.exists && /cookies/i.test(c0.txt) && c0.okBtn && c0.noBtn &&
-      c0.role === "region" && c0.first,
+  log("cookie modal shows centered (no consent)",
+    c0.exists && /Utilização de cookies/i.test(c0.txt) &&
+      /essenciais/i.test(c0.txt) && c0.okBtn && c0.noBtn &&
+      c0.role === "dialog" && c0.modal === "true" && c0.centered && c0.first,
     JSON.stringify(c0));
 
   await browserPage.screenshot({
-    path: path.join(OUT, "cookie-bar-" + THEME + ".png"), fullPage: false });
+    path: path.join(OUT, "cookie-modal-" + THEME + ".png"), fullPage: false });
 
-  // mobile: bar must not overflow the document
+  // mobile: modal must not overflow the document
   await browserPage.setViewport({ width: 390, height: 844 });
   const cov = await browserPage.evaluate(() => ({
     sw: document.documentElement.scrollWidth,
     iw: window.innerWidth
   }));
-  log("cookie bar mobile no overflow", cov.sw <= cov.iw, JSON.stringify(cov));
+  log("cookie modal mobile no overflow", cov.sw <= cov.iw, JSON.stringify(cov));
   await browserPage.setViewport({ width: 1440, height: 900 });
 
   // refuse → dismissed + persisted
@@ -2152,7 +2180,7 @@ if(THEME === "light"){
   await browserPage.evaluate(() => localStorage.removeItem("ecl-consent"));
   const errs4 = await open(browserPage, "teacher.html?id=1", 1440, 900);
   const c4 = await browserPage.evaluate(() => !!document.querySelector(".cookiebar"));
-  log("cookie bar on teacher page", c4, String(c4));
+  log("cookie modal on teacher page", c4, String(c4));
 
   const allErrs = [...errs, ...errs2, ...errs3, ...errs4];
   log("cookie no page errors", allErrs.length === 0, allErrs.join("; "));

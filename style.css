@@ -718,6 +718,52 @@ option{
   }
 }
 
+/* -- cookie consent bar -------------------- */
+
+.cookiebar{
+  position:fixed;
+  left:0;
+  right:0;
+  bottom:0;
+  z-index:80;
+  background:var(--card);
+  border-top:1px solid var(--bd);
+  padding:12px 16px;
+}
+
+.cookiebar .ck-inner{
+  max-width:960px;
+  margin:0 auto;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+}
+
+.cookiebar .ck-msg{
+  flex:1 1 320px;
+  margin:0;
+  font-size:13px;
+  line-height:1.45;
+  color:var(--mut);
+}
+
+.cookiebar .ck-act{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex:none;
+}
+
+.cookiebar .ck-act button{
+  padding:8px 18px;
+  font-size:13px;
+}
+
+.cookiebar .ck-act .ck-no{
+  padding:8px 14px;
+}
+
 /* -- confirm dialog ------------------------ */
 
 dialog.ecl-dialog{

@@ -88,7 +88,12 @@ const browserPage = await browser.newPage();
 // stale theme from a prior run must not leak into fixtures
 {
   await open(browserPage, "index.html", 1440, 900);
-  await browserPage.evaluate(() => { try{ localStorage.removeItem("ecl-theme"); }catch(e){} });
+  await browserPage.evaluate(() => {
+    try{ localStorage.removeItem("ecl-theme"); }catch(e){}
+    // pre-accept the cookie bar so it never overlays clicks below;
+    // block 10 re-tests it from a clean state
+    localStorage.setItem("ecl-consent", "all");
+  });
 }
 
 // ── Gate B: visual captures all pages × themes × widths ──
@@ -2083,6 +2088,77 @@ if(THEME === "light"){
     bg: getComputedStyle(document.body).backgroundColor
   }));
   log("light theme attr", t.attr === "light", JSON.stringify(t));
+}
+
+// 10. cookie consent bar: shows with no choice, both buttons persist
+{
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-consent"));
+  const errs = await open(browserPage, "index.html", 1440, 900);
+  const c0 = await browserPage.evaluate(() => {
+    const b = document.querySelector(".cookiebar");
+    return {
+      exists: !!b,
+      txt: b ? b.textContent : "",
+      okBtn: !!(b && b.querySelector(".ck-ok")),
+      noBtn: !!(b && b.querySelector(".ck-no")),
+      role: b ? b.getAttribute("role") : "",
+      first: !!(document.body.firstElementChild &&
+        document.body.firstElementChild.classList.contains("skip"))
+    };
+  });
+  log("cookie bar shows (no consent)",
+    c0.exists && /cookies/i.test(c0.txt) && c0.okBtn && c0.noBtn &&
+      c0.role === "region" && c0.first,
+    JSON.stringify(c0));
+
+  await browserPage.screenshot({
+    path: path.join(OUT, "cookie-bar-" + THEME + ".png"), fullPage: false });
+
+  // mobile: bar must not overflow the document
+  await browserPage.setViewport({ width: 390, height: 844 });
+  const cov = await browserPage.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    iw: window.innerWidth
+  }));
+  log("cookie bar mobile no overflow", cov.sw <= cov.iw, JSON.stringify(cov));
+  await browserPage.setViewport({ width: 1440, height: 900 });
+
+  // refuse → dismissed + persisted
+  await browserPage.click(".cookiebar .ck-no");
+  await new Promise(r => setTimeout(r, 200));
+  const c1 = await browserPage.evaluate(() => ({
+    gone: !document.querySelector(".cookiebar"),
+    consent: localStorage.getItem("ecl-consent")
+  }));
+  log("cookie refuse persists", c1.gone && c1.consent === "essential", JSON.stringify(c1));
+
+  // stays hidden on the next page load
+  const errs2 = await open(browserPage, "index.html", 1440, 900);
+  const c2 = await browserPage.evaluate(() => !document.querySelector(".cookiebar"));
+  log("cookie hidden after choice", c2, String(c2));
+
+  // accept flow from a clean state
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-consent"));
+  const errs3 = await open(browserPage, "index.html", 1440, 900);
+  await browserPage.click(".cookiebar .ck-ok");
+  await new Promise(r => setTimeout(r, 200));
+  const c3 = await browserPage.evaluate(() => ({
+    gone: !document.querySelector(".cookiebar"),
+    consent: localStorage.getItem("ecl-consent")
+  }));
+  log("cookie accept persists", c3.gone && c3.consent === "all", JSON.stringify(c3));
+
+  // other pages get the bar too (app.js is shared)
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-consent"));
+  const errs4 = await open(browserPage, "teacher.html?id=1", 1440, 900);
+  const c4 = await browserPage.evaluate(() => !!document.querySelector(".cookiebar"));
+  log("cookie bar on teacher page", c4, String(c4));
+
+  const allErrs = [...errs, ...errs2, ...errs3, ...errs4];
+  log("cookie no page errors", allErrs.length === 0, allErrs.join("; "));
+
+  // leave the run in the accepted state
+  await browserPage.evaluate(() => localStorage.setItem("ecl-consent", "all"));
 }
 
 await browser.close();

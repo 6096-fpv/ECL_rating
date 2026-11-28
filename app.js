@@ -112,6 +112,12 @@ window.ECL = (function(){
 
   var SEEN_KEY = "ecl-seen";
 
+  var CONSENT_KEY = "ecl-consent";
+
+  function getConsent(){
+    try{ return localStorage.getItem(CONSENT_KEY) || null; }catch(e){ return null; }
+  }
+
   function getSeen(){
     try{ return localStorage.getItem(SEEN_KEY) || null; }catch(e){ return null; }
     return null;
@@ -355,7 +361,9 @@ window.ECL = (function(){
     getSeen: getSeen,
     stampSeen: stampSeen,
     cached: cached,
-    tagHtml: tagHtml
+    tagHtml: tagHtml,
+    getConsent: getConsent,
+    CONSENT_KEY: CONSENT_KEY
   };
 
   Object.defineProperty(api,"onAuthChange",{
@@ -419,6 +427,60 @@ window.ECL = (function(){
   }
 
   initThemeToggle();
+
+  /* cookie/consent bar — shown once until the visitor picks an option.
+     Stores the choice under ecl-consent ("all" | "essential"). */
+  function initCookies(){
+
+    if(getConsent())
+      return;
+
+    var bar = document.createElement("div");
+    bar.className = "cookiebar";
+    bar.setAttribute("role","region");
+    bar.setAttribute("aria-label","Aviso de cookies");
+
+    var inner = document.createElement("div");
+    inner.className = "ck-inner";
+
+    var msg = document.createElement("p");
+    msg.className = "ck-msg";
+    msg.textContent =
+      "Cookies: este site usa apenas cookies essenciais " +
+      "(sessão, tema e preferências) — sem publicidade nem analítica de terceiros.";
+
+    var acts = document.createElement("div");
+    acts.className = "ck-act";
+
+    var ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "ck-ok";
+    ok.textContent = "Aceitar";
+
+    var no = document.createElement("button");
+    no.type = "button";
+    no.className = "abtn ck-no";
+    no.textContent = "Recusar";
+
+    function done(v){
+      try{ localStorage.setItem(CONSENT_KEY, v); }catch(e){}
+      if(bar.parentNode)
+        bar.parentNode.removeChild(bar);
+    }
+
+    ok.onclick = function(){ done("all"); };
+    no.onclick = function(){ done("essential"); };
+
+    acts.appendChild(ok);
+    acts.appendChild(no);
+    inner.appendChild(msg);
+    inner.appendChild(acts);
+    bar.appendChild(inner);
+    document.body.appendChild(bar);
+
+  }
+
+  initCookies();
 
   if(configured){
     paintNews();

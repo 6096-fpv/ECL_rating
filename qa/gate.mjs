@@ -1327,31 +1327,50 @@ for(const [w,h] of widths){
         document.getElementById("statTeachers").textContent,
         document.getElementById("statRatings").textContent,
         document.getElementById("statComments").textContent,
-        document.getElementById("statForum").textContent,
-        document.getElementById("statNewUsers").textContent,
-        (document.getElementById("newUsersRange") || {}).value
+        document.getElementById("statForum").textContent
       ]
     }));
     log("admin panel enters (owner)",
       panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 8 && panel.tabsVisible,
       JSON.stringify(panel));
-    // u2 registered 3 days ago → in the 7d window, not older
-    log("admin stats", panel.stats.join(",") === "30,2,1,1,1,7", panel.stats.join(","));
+    log("admin stats", panel.stats.join(",") === "30,2,1,1", panel.stats.join(","));
 
-    // new-users range switch: 24h excludes the 3-day-old account
+    // user stats: separate dialog with new-users range + role breakdown
+    await browserPage.click("#userStatsBtn");
+    await new Promise(r => setTimeout(r, 250));
+    const us = await browserPage.evaluate(() => {
+      const d = document.getElementById("userStatsDlg");
+      return {
+        open: !!d && d.open,
+        title: (document.getElementById("userStatsTitle") || {}).textContent || "",
+        total: (document.getElementById("usTotal") || {}).textContent || "",
+        news: (document.getElementById("usNew") || {}).textContent || "",
+        range: (document.getElementById("usRange") || {}).value || "",
+        roles: Array.from(document.querySelectorAll("#usRoles .us-row")).map(r => r.textContent)
+      };
+    });
+    log("admin user stats dialog opens",
+      us.open && /Estatísticas de utilizadores/.test(us.title) &&
+        us.total === "2" && us.range === "7" && us.news === "1" &&
+        us.roles.some(r => /CEO/.test(r)) && us.roles.some(r => /USER/.test(r)),
+      JSON.stringify(us));
+
+    // u2 registered 3 days ago → 7d window yes, 24h window no
     await browserPage.evaluate(() => {
-      const sel = document.getElementById("newUsersRange");
+      const sel = document.getElementById("usRange");
       sel.value = "1";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const nu24 = await browserPage.evaluate(() =>
-      document.getElementById("statNewUsers").textContent);
-    log("admin new users 24h filter", nu24 === "0", nu24);
-    await browserPage.evaluate(() => {
-      const sel = document.getElementById("newUsersRange");
-      sel.value = "7";
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const us24 = await browserPage.evaluate(() => ({
+      news: (document.getElementById("usNew") || {}).textContent
+    }));
+    log("admin user stats 24h filter", us24.news === "0", JSON.stringify(us24));
+
+    await browserPage.click("#usClose");
+    await new Promise(r => setTimeout(r, 150));
+    const usClosed = await browserPage.evaluate(() =>
+      !document.getElementById("userStatsDlg").open);
+    log("admin user stats dialog closes", usClosed, String(usClosed));
 
     // open teachers tab before table checks
     await browserPage.click('[onclick*="openTab(\'teachers\'"]');

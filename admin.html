@@ -119,22 +119,56 @@ font-size:28px;
     color:var(--ac);
 }
 
-.nw-lbl{
-display:flex;
-    align-items:center;
-    justify-content:center;
-    gap:6px;
-    margin-top:6px;
-    font-size:12px;
-    color:var(--mut);
+/* user stats dialog */
+dialog#userStatsDlg{
+border:1px solid var(--bd);
+  border-radius:10px;
+  background:var(--card);
+  color:var(--fg);
+  padding:18px;
+  max-width:420px;
+  width:calc(100% - 32px);
 }
 
-.nw-lbl select{
+dialog#userStatsDlg::backdrop{
+background:rgba(0,0,0,.55);
+}
+
+dialog#userStatsDlg h3{
+margin:0 0 10px;
+  font-size:16px;
+}
+
+dialog#userStatsDlg .us-row{
+display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin:8px 0;
+  font-size:13px;
+  color:var(--mut);
+}
+
+dialog#userStatsDlg .us-row select{
 width:auto;
-    margin:0;
-    padding:4px 8px;
-    font-size:12px;
-    border-radius:4px;
+  margin:0;
+  padding:5px 10px;
+  font-size:13px;
+}
+
+dialog#userStatsDlg #usNew{
+text-align:left;
+  margin:4px 0 12px;
+}
+
+dialog#userStatsDlg #usRoles .us-row{
+border-top:1px solid var(--bd);
+  margin:0;
+  padding:7px 0;
+}
+
+dialog#userStatsDlg #usRoles b{
+color:var(--tx);
 }
 
 .item{
@@ -534,36 +568,53 @@ display:inline-flex;
 
                     </div>
 
-
-                    <div class="stat">
-
-                        <div class="stat-number" id="statNewUsers">
-                            0
-                        </div>
-
-                        <div>
-                            Novos utilizadores
-                        </div>
-
-                        <label class="nw-lbl">
-                            nas últimas
-                            <select
-                                id="newUsersRange"
-                                onchange="updateStats()"
-                                aria-label="Novos utilizadores nas últimas"
-                            >
-                                <option value="1">24 horas</option>
-                                <option value="7" selected>7 dias</option>
-                                <option value="30">30 dias</option>
-                                <option value="90">90 dias</option>
-                            </select>
-                        </label>
-
-                    </div>
-
                 </div>
 
+                <button
+                    type="button"
+                    class="continue"
+                    id="userStatsBtn"
+                    style="margin-top:14px"
+                    onclick="openUserStats()"
+                >
+                    Estatísticas de utilizadores
+                </button>
+
             </div>
+
+
+            <dialog id="userStatsDlg" aria-labelledby="userStatsTitle">
+
+                <h3 id="userStatsTitle">Estatísticas de utilizadores</h3>
+
+                <div class="us-row">
+                    <span>Novos utilizadores nas últimas</span>
+                    <select
+                        id="usRange"
+                        onchange="renderUserStats()"
+                        aria-label="Novos utilizadores nas últimas"
+                    >
+                        <option value="1">24 horas</option>
+                        <option value="7" selected>7 dias</option>
+                        <option value="30">30 dias</option>
+                        <option value="90">90 dias</option>
+                    </select>
+                </div>
+
+                <div class="stat-number" id="usNew">0</div>
+
+                <div class="us-row">
+                    <span>Total de utilizadores</span>
+                    <b id="usTotal">0</b>
+                </div>
+
+                <div id="usRoles"></div>
+
+                <div class="actions" style="margin-top:14px">
+                    <button type="button" id="usClose">Fechar</button>
+                </div>
+
+            </dialog>
 
         </div>
 
@@ -1341,9 +1392,15 @@ function updateStats(){
         .textContent =
         forumPosts.length;
 
+}
+
+
+/* USER STATS DIALOG */
+
+function renderUserStats(){
 
     var rangeEl =
-        document.getElementById("newUsersRange");
+        document.getElementById("usRange");
 
     var days =
         rangeEl ? Number(rangeEl.value) || 7 : 7;
@@ -1352,7 +1409,7 @@ function updateStats(){
         Date.now() - days * 86400000;
 
     document
-        .getElementById("statNewUsers")
+        .getElementById("usNew")
         .textContent =
         profiles.filter(function(p){
 
@@ -1364,7 +1421,53 @@ function updateStats(){
 
         }).length;
 
+
+    document
+        .getElementById("usTotal")
+        .textContent =
+        profiles.length;
+
+
+    var counts = {};
+
+    profiles.forEach(function(p){
+
+        var r = p.role || "user";
+
+        counts[r] = (counts[r] || 0) + 1;
+
+    });
+
+    var order =
+        ["user","media","vip","moderator","admin","owner"];
+
+    document
+        .getElementById("usRoles")
+        .innerHTML =
+        order
+        .filter(function(r){ return counts[r]; })
+        .map(function(r){
+            return '<div class="us-row">' +
+                '<span>' + esc(ROLE_LABEL[r] || r) + '</span>' +
+                '<b>' + counts[r] + '</b>' +
+                '</div>';
+        })
+        .join("") ||
+        '<div class="us-row mut">Sem utilizadores.</div>';
+
 }
+
+function openUserStats(){
+
+    renderUserStats();
+
+    document.getElementById("userStatsDlg").showModal();
+
+}
+
+document.getElementById("usClose").onclick = function(){
+    document.getElementById("userStatsDlg").close();
+};
 
 
 /* TEACHERS */

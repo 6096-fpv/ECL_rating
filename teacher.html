@@ -861,6 +861,15 @@ $("send").onclick=function(){
 
   var text = $("cm").value.trim();
 
+  if((cur.c === 1 || cur.c === 5 ||
+      cur.a === 1 || cur.a === 5 ||
+      cur.j === 1 || cur.j === 5) && !text){
+
+    m.textContent = "Comentário obrigatório quando a nota é 1 ou 5.";
+    return;
+
+  }
+
   if(text.length > 1000){
 
     m.textContent = "O comentário pode ter no máximo 1000 caracteres.";
@@ -905,6 +914,22 @@ paintAcct();
       return;
 
     }
+
+      if(r.data && r.data.pending){
+
+        cur = { c:0, a:0, j:0 };
+
+        document.querySelectorAll(".stars").forEach(function(b){
+          paint(b,0);
+        });
+
+        $("cm").value = "";
+        $("cmLen").textContent = "0";
+
+        m.textContent = "Avaliação enviada — aguarda moderação.";
+        return;
+
+      }
 
       cur = { c:0, a:0, j:0 };
 

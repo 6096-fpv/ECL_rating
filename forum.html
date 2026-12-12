@@ -1582,6 +1582,12 @@ function sendPost(rpcName, params, msgEl, clearFn, btn){
 
       }
 
+      if(r.data && r.data.pending){
+        msgEl.textContent = "Publicação enviada — aguarda moderação.";
+        clearFn();
+        return;
+      }
+
       msgEl.textContent = "Enviado!";
       clearFn();
       loadAll();
@@ -2045,6 +2051,13 @@ $("main").addEventListener("click", function(e){
         me2.textContent = em;
         return;
 
+      }
+
+      if(r.data && r.data.pending){
+        editId = null;
+        renderThread();
+        ECL.toast("Publicação enviada — aguarda moderação.");
+        return;
       }
 
       var pp = byId(esId);

@@ -43,6 +43,32 @@ white-space:pre-wrap;
   margin:6px 0;
 }
 
+/* fila de moderação (pendente) */
+.prow{
+border-top:1px solid var(--bd);
+  padding:10px 0;
+  margin-top:6px;
+}
+
+.prow:first-of-type{
+border-top:0;
+}
+
+.prow .meta{
+font-size:12px;
+  color:var(--mut);
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+
+.prow .cmt{
+white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  margin:6px 0;
+}
+
 .escores{
 display:flex;
   gap:14px;
@@ -177,6 +203,8 @@ margin-right:0;
   <div class="card">
 
     <h2>As minhas avaliações</h2>
+
+    <div id="pendList" class="hide"></div>
 
     <div id="myList">
       <div class="mut">A carregar…</div>
@@ -501,6 +529,61 @@ function loadMine(){
 
 }
 
+/* avaliações/publicações retidas à espera de moderação */
+function loadPending(){
+
+  if(!configured || !sb || !sess)
+    return;
+
+  sb.rpc("my_pending",{ p_token:sess.token }).then(function(r){
+
+    var el = $("pendList");
+
+    if(r.error || !el)
+      return;
+
+    var rows = (r.data && r.data.rows) || [];
+
+    if(!rows.length){
+      el.classList.add("hide");
+      el.innerHTML = "";
+      return;
+    }
+
+    el.classList.remove("hide");
+    el.innerHTML =
+      '<div class="mut" style="margin-bottom:8px">' +
+      'A aguardar moderação:' +
+      '</div>' +
+      rows.map(function(q){
+
+        var p = q.payload || {};
+        var txt;
+
+        if(q.kind === "rating"){
+          txt = "Avaliação · Clareza " + p.clareza +
+            " · Apoio " + p.apoio +
+            " · Justiça " + p.justica +
+            (p.comment ? " · " + esc(p.comment) : "");
+        }else{
+          txt = (p.title ? esc(p.title) + " · " : "") +
+            esc((p.content || "").slice(0,120));
+        }
+
+        return '<div class="prow">' +
+          '<div class="meta">' +
+            '<span class="chip on">Aguarda moderação</span> · ' +
+            fmtDate(q.created_at) +
+          '</div>' +
+          '<div class="cmt">' + txt + '</div>' +
+          '</div>';
+
+      }).join("");
+
+  });
+
+}
+
 $("myList").addEventListener("input", function(e){
 
   var ta = e.target.closest("[data-edit]");
@@ -574,6 +657,12 @@ $("myList").addEventListener("click", function(e){
       return;
     }
 
+    if((nc === 1 || nc === 5 || na === 1 || na === 5 ||
+        nj === 1 || nj === 5) && !text){
+      me.textContent = "Comentário obrigatório quando a nota é 1 ou 5.";
+      return;
+    }
+
     var r = mine.find(function(x){
       return Number(x.id) === id;
     });
@@ -609,6 +698,18 @@ $("myList").addEventListener("click", function(e){
         }
 
         me.textContent = em;
+        return;
+
+      }
+
+      if(res.data && res.data.pending){
+
+        editing = 0;
+
+        renderList();
+
+        ECL.toast("Avaliação enviada — aguarda moderação.");
+        loadPending();
         return;
 
       }
@@ -736,9 +837,11 @@ if(configured && sb){
         teachers = res.data || [];
 
       loadMine();
+      loadPending();
 
     }).catch(function(){
       loadMine();
+      loadPending();
     });
 
 }else{

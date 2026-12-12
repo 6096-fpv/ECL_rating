@@ -691,6 +691,83 @@ for(const [w,h] of widths){
   }
 }
 
+// 3b. forum: flagged reply → pending toast (stubbed RPC)
+{
+  const CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "*",
+    "Access-Control-Allow-Methods": "*",
+    "Access-Control-Expose-Headers": "*"
+  };
+  const fPosts2 = [
+    { id: 1, parent_id: null, title: "Dúvida", content: "Conteúdo",
+      author_name: "Ana", user_id: "u2", pinned: false, score: 0,
+      created_at: "2026-10-12T10:00:00Z" },
+    { id: 4, parent_id: 1, content: "Resposta limpa",
+      author_name: "Ana", user_id: "u2",
+      created_at: "2026-10-12T11:00:00Z" }
+  ];
+  const replyHits = [];
+  const onReq = req => {
+    const u = req.url();
+    const json = body => req.respond({ status: 200, headers: CORS,
+      contentType: "application/json", body });
+    if(u.includes("/rpc/forum_reply")){
+      if(req.method() !== "POST"){
+        req.respond({ status: 204, headers: CORS });
+        return;
+      }
+      replyHits.push(JSON.parse(req.postData() || "{}"));
+      return json(JSON.stringify({ pending: true }));
+    }
+    if(u.includes("/rpc/forum_feed"))
+      return json(JSON.stringify({ branches: [], posts: fPosts2 }));
+    if(u.includes("/rest/v1/forum_posts")) return json(JSON.stringify(fPosts2));
+    if(u.includes("/rest/v1/teachers")) return json(JSON.stringify([]));
+    if(u.includes("/rest/v1/profiles")) return json(JSON.stringify([
+      { id: "u2", username: "ana", role: "user" }]));
+    if(u.includes("/rest/v1/rpc/") || u.includes("/rpc/")){
+      if(req.method() !== "POST"){
+        req.respond({ status: 204, headers: CORS });
+        return;
+      }
+      return json(JSON.stringify({}));
+    }
+    return req.continue();
+  };
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+    token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+    username: "gate", role: "user", id: "u1"
+  })));
+  await browserPage.setRequestInterception(true);
+  browserPage.on("request", onReq);
+  try {
+    await open(browserPage, "forum.html#topico-1", 1440, 900);
+    await browserPage.evaluate(() => { location.hash = "#topico-1"; });
+    await new Promise(r => setTimeout(r, 500));
+    const ta = await browserPage.waitForSelector("#threadMount textarea", { timeout: 8000 });
+    if(ta){
+      await ta.type("resposta com fds aqui");
+      const btn = await browserPage.$("#threadMount [data-rpsend]");
+      if(btn) await btn.click();
+      await new Promise(r => setTimeout(r, 500));
+      const st = await browserPage.evaluate(() => ({
+        msg: ((document.querySelector("#threadMount [data-rpmsg]") || {}).textContent || "")
+      }));
+      log("forum flagged reply pending msg",
+        /aguarda moderação/.test(st.msg) && replyHits.length === 1 &&
+          /fds/.test(replyHits[0].p_content || ""),
+        JSON.stringify({ msg: st.msg, rpc: replyHits.length }));
+    } else {
+      log("forum flagged reply pending msg", false, "no reply textarea");
+    }
+  } finally {
+    browserPage.off("request", onReq);
+    await browserPage.setRequestInterception(false);
+    await browserPage.evaluate(() => localStorage.removeItem("ecl-session"));
+  }
+}
+
 // 4. teacher: known id=1
 {
   const errs = await open(browserPage, "teacher.html?id=1", 1440, 900);
@@ -802,6 +879,100 @@ for(const [w,h] of widths){
     JSON.stringify(csBest));
 
   log("teacher no page errors", errs.length === 0, errs.join("; "));
+}
+
+// 4c. teacher: 1/5 comment rule + flagged→pending message (stubbed RPC)
+{
+  const CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "*",
+    "Access-Control-Allow-Methods": "*",
+    "Access-Control-Expose-Headers": "*"
+  };
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+    token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+    username: "gate", role: "user", id: "u1"
+  })));
+  const rpcHits = [];
+  const onReq = req => {
+    const u = req.url();
+    if(u.includes("/rpc/rating_create")){
+      if(req.method() === "POST"){
+        rpcHits.push(JSON.parse(req.postData() || "{}"));
+        req.respond({ status: 200, headers: CORS,
+          contentType: "application/json",
+          body: JSON.stringify({ pending: true }) });
+      } else {
+        req.respond({ status: 204, headers: CORS });
+      }
+      return;
+    }
+    if(u.includes("/rest/v1/") || u.includes("/rpc/")){
+      if(req.method() !== "POST"){
+        req.respond({ status: 204, headers: CORS });
+        return;
+      }
+      req.respond({ status: 200, headers: CORS,
+        contentType: "application/json", body: "[]" });
+      return;
+    }
+    req.continue();
+  };
+  await browserPage.setRequestInterception(true);
+  browserPage.on("request", onReq);
+  try {
+    await open(browserPage, "teacher.html?id=1", 1440, 900);
+
+    // score 1 (others valid) + no comment → inline error, no RPC fired
+    await browserPage.evaluate(() => {
+      const set = (k, idx) => {
+        document.querySelectorAll('#rateForm .stars[data-k="' + k + '"] span')[idx].click();
+      };
+      set("c", 0); set("a", 2); set("j", 2);
+      const cm = document.getElementById("cm");
+      cm.value = "";
+      cm.dispatchEvent(new Event("input"));
+    });
+    await browserPage.click("#send");
+    await new Promise(r => setTimeout(r, 300));
+    const v1 = await browserPage.evaluate(() => ({
+      msg: (document.getElementById("msg") || {}).textContent || ""
+    }));
+    log("teacher 1/5 needs comment",
+      /Comentário obrigatório quando a nota é 1 ou 5/.test(v1.msg) &&
+        rpcHits.length === 0,
+      JSON.stringify({ msg: v1.msg, rpc: rpcHits.length }));
+
+    // valid scores + comment → pending message from RPC
+    await browserPage.evaluate(() => {
+      ["c","a","j"].forEach(k => {
+        const spans = document.querySelectorAll('#rateForm .stars[data-k="' + k + '"] span');
+        spans[2].click();
+      });
+      const cm = document.getElementById("cm");
+      cm.value = "que merda de aula";
+      cm.dispatchEvent(new Event("input"));
+    });
+    await browserPage.click("#send");
+    await new Promise(r => setTimeout(r, 500));
+    const v2 = await browserPage.evaluate(() => ({
+      msg: (document.getElementById("msg") || {}).textContent || "",
+      cleared: document.getElementById("cm").value === ""
+    }));
+    log("teacher pending message",
+      /aguarda moderação/.test(v2.msg) && v2.cleared && rpcHits.length === 1 &&
+        rpcHits[0].p_comment === "que merda de aula",
+      JSON.stringify({ msg: v2.msg, rpc: rpcHits.length,
+        comments: rpcHits.map(h => h.p_comment) }));
+  } finally {
+    browserPage.off("request", onReq);
+    await browserPage.setRequestInterception(false);
+    await browserPage.evaluate(() => {
+      localStorage.removeItem("ecl-session");
+      // stub responses must not poison the teacher cache for later blocks
+      localStorage.removeItem("ecl-cache");
+    });
+  }
 }
 
 // 4b. perfil: public profile page (stubbed)
@@ -1042,6 +1213,12 @@ for(const [w,h] of widths){
       req.respond({ status: 200, headers: CORS, contentType: "application/json",
         body: JSON.stringify([{ id: 7, teacher_id: 1, clareza: 4, apoio: 5, justica: 3,
           comment: "Bom professor", created_at: "2026-10-10T10:00:00.000Z" }]) });
+    } else if(u.includes("/rpc/my_pending")){
+      req.respond({ status: 200, headers: CORS, contentType: "application/json",
+        body: JSON.stringify({ rows: [{ id: 3, kind: "rating",
+          payload: { teacher_id: 1, clareza: 1, apoio: 3, justica: 4,
+            comment: "que merda de aula" },
+          created_at: "2026-10-11T10:00:00.000Z" }] }) });
     } else if(u.includes("/rpc/rating_update")){
       updCalled = true;
       updBody = req.postData();
@@ -1126,6 +1303,38 @@ for(const [w,h] of widths){
       updCalled && body && body.p_id === 7 && body.p_clareza === 3 && body.p_apoio === 5 && body.p_justica === 3 && body.p_comment === "Bom professor" && body.p_token === "gate-fake",
       JSON.stringify({ updCalled, body }));
     log("conta edit closes + toast", saved.closed && /Clareza 3/.test(saved.meta) && saved.toast, JSON.stringify(saved));
+
+    // pending chip from my_pending (stubbed row above)
+    const pend = await browserPage.evaluate(() => {
+      const el = document.getElementById("pendList");
+      return {
+        shown: !!el && !el.classList.contains("hide"),
+        chip: el ? /Aguarda moderação/.test(el.textContent) : false,
+        txt: el ? el.textContent.slice(0, 120) : ""
+      };
+    });
+    log("conta pending chip", pend.shown && pend.chip, JSON.stringify(pend));
+
+    // 1/5 edit rule: reopen edit, apoio=5 + empty comment → inline error
+    await browserPage.click('[data-edit-btn="7"]');
+    await new Promise(r2 => setTimeout(r2, 250));
+    await browserPage.evaluate(() => {
+      const a = document.querySelector('[data-rid="7"][data-sc="a"]');
+      a.value = "5";
+      a.dispatchEvent(new Event("input", { bubbles: true }));
+      const ta = document.querySelector('[data-edit="7"]');
+      ta.value = "";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await browserPage.click('[data-save="7"]');
+    await new Promise(r2 => setTimeout(r2, 300));
+    const bad5 = await browserPage.evaluate(() => ({
+      msg: (document.querySelector('[data-msg="7"]')||{}).textContent || "",
+      stillOpen: !!document.querySelector('[data-rid="7"][data-sc="c"]')
+    }));
+    log("conta 1/5 needs comment",
+      /Comentário obrigatório/.test(bad5.msg) && bad5.stillOpen,
+      JSON.stringify(bad5));
 
     // country picker: preselected from own profile row + preview flag
     const ctv = await browserPage.evaluate(() => {
@@ -1264,6 +1473,17 @@ for(const [w,h] of widths){
     { id: 1, ts: "2026-10-12T10:00:00Z", actor: "ana", action: "post_edit",
       target: "1", detail: { chars: 42 } }
   ];
+  const stubQueue = [
+    { id: 1, kind: "rating", author: "ana",
+      payload: { teacher_id: 1, clareza: 1, apoio: 3, justica: 4,
+        comment: "que merda de aula", author: "ana" },
+      created_at: "2026-10-14T09:00:00Z" },
+    { id: 2, kind: "post", author: "ana",
+      payload: { op: "create", title: "Tópico sujo",
+        content: "conteudo com fds", author: "ana" },
+      created_at: "2026-10-14T10:00:00Z" }
+  ];
+  const decided = [];
   const sessionData = {
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate", role: "owner", id: "u1", created_at: "2026-01-01T00:00:00Z"
@@ -1287,6 +1507,14 @@ for(const [w,h] of widths){
       if(fn === "session_info" || fn === "login") return json(JSON.stringify(sessionData));
       if(fn === "forum_feed") return json(JSON.stringify({ branches: stubBranches, posts: stubForum }));
       if(fn === "mod_log_list") return json(JSON.stringify({ rows: stubAudit }));
+      if(fn === "mod_queue_list") return json(JSON.stringify({ rows: stubQueue }));
+      if(fn === "mod_queue_decide"){
+        let body = {};
+        try{ body = JSON.parse(req.postData() || "{}"); }catch(e){}
+        decided.push(body);
+        return json(JSON.stringify({ id: 99, action: body.p_content
+          ? "post_edit_publish" : "post_publish" }));
+      }
       return json(JSON.stringify({}));
     }
     return req.continue();
@@ -1331,7 +1559,7 @@ for(const [w,h] of widths){
       ]
     }));
     log("admin panel enters (owner)",
-      panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 8 && panel.tabsVisible,
+      panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 9 && panel.tabsVisible,
       JSON.stringify(panel));
     log("admin stats", panel.stats.join(",") === "30,2,1,1", panel.stats.join(","));
 
@@ -1686,6 +1914,65 @@ for(const [w,h] of widths){
       au.csvHeader === "id;data;ator;acao;alvo;detalhe" &&
         au.csvLines === 3 && au.csvHasEdit,
       JSON.stringify(au));
+
+    // Moderação tab: queue rows + approve + edit-publish payloads
+    await browserPage.click('[onclick*="openTab(\'modQueueTab\'"]');
+    await new Promise(r => setTimeout(r, 350));
+    const mq = await browserPage.evaluate(() => ({
+      active: document.getElementById("modQueueTab").classList.contains("active"),
+      rows: document.querySelectorAll("#modQueueList tbody tr").length,
+      firstAuthor: ((document.querySelector("#modQueueList tbody tr td") || {}).textContent || "").trim(),
+      pub: document.querySelectorAll("[data-qpub]").length,
+      ed: document.querySelectorAll("[data-qedit]").length,
+      editBox: !!document.querySelector("[data-qeditbox]")
+    }));
+    log("admin modqueue tab + rows",
+      mq.active && mq.rows === 2 && mq.firstAuthor === "ana" &&
+        mq.pub === 2 && mq.ed === 2 && mq.editBox,
+      JSON.stringify(mq));
+
+    // Aprovar (as-is) → publish payload without p_content
+    await browserPage.click('[data-qpub="1"]');
+    await new Promise(r => setTimeout(r, 400));
+    const dPub = decided[decided.length - 1];
+    log("admin modqueue approve payload",
+      dPub && dPub.p_id === 1 && dPub.p_action === "publish" &&
+        dPub.p_content === undefined && dPub.p_token === "gate-fake",
+      JSON.stringify(dPub));
+
+    // Editar e publicar → textarea prefilled, save sends p_content
+    await browserPage.click('[data-qedit="2"]');
+    await new Promise(r => setTimeout(r, 250));
+    const edBox = await browserPage.evaluate(() => {
+      const box = document.querySelector("[data-qeditbox]");
+      return {
+        shown: box && !box.classList.contains("hide"),
+        val: box ? box.querySelector("textarea").value : "",
+        forId: box ? box.getAttribute("data-for") : null
+      };
+    });
+    log("admin modqueue edit opens prefilled",
+      edBox.shown && edBox.val === "conteudo com fds" && edBox.forId === "2",
+      JSON.stringify(edBox));
+
+    await browserPage.evaluate(() => {
+      const box = document.querySelector("[data-qeditbox]");
+      box.querySelector("textarea").value = "conteudo corrigido pelo gate";
+    });
+    await browserPage.click("[data-qsave]");
+    await new Promise(r => setTimeout(r, 400));
+    const dEdit = decided[decided.length - 1];
+    log("admin modqueue edit-publish payload",
+      dEdit && dEdit.p_id === 2 && dEdit.p_action === "publish" &&
+        dEdit.p_content === "conteudo corrigido pelo gate",
+      JSON.stringify(dEdit));
+
+    // audit labels cover the four new actions
+    const mqSrc = fs.readFileSync(path.join(BASE, "admin.html"), "utf8");
+    log("admin audit labels for queue actions",
+      /rating_publish/.test(mqSrc) && /rating_edit_publish/.test(mqSrc) &&
+        /post_publish/.test(mqSrc) && /post_edit_publish/.test(mqSrc),
+      "");
 
     // add teacher form
     await browserPage.click('[onclick*="openTab(\'addTeacher\'"]');

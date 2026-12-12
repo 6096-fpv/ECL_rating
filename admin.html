@@ -504,6 +504,14 @@ display:inline-flex;
                 Registo
             </button>
 
+            <button
+                class="tab"
+                data-min="mod"
+                onclick="openTab('modQueueTab',this)"
+            >
+                Moderação
+            </button>
+
         </div>
 
 
@@ -856,6 +864,30 @@ display:inline-flex;
 
         </div>
 
+
+        <!-- MODERAÇÃO (fila de avaliações/publicações retidas) -->
+
+        <div id="modQueueTab" class="tab-content">
+
+            <div class="card">
+
+                <h2>Moderação</h2>
+
+                <div id="modQueueList">
+                    A carregar...
+                </div>
+
+                <div class="message">
+                    Avaliações e publicações retidas pelo detector de
+                    palavras. Aprovar publica como está; “Editar e
+                    publicar” corrige o texto antes de publicar.
+                    Tudo fica no Registo (quem decidiu).
+                </div>
+
+            </div>
+
+        </div>
+
     </div>
 
 </div>
@@ -1108,6 +1140,9 @@ function openTab(id,button){
     if(id === "auditTab")
         loadAudit();
 
+    if(id === "modQueueTab")
+        loadModQueue();
+
 }
 
 
@@ -1117,6 +1152,10 @@ var auditRows = [];
 
 var AUDIT_LABEL = {
     rating_delete: "Avaliação apagada",
+    rating_publish: "Avaliação aprovada",
+    rating_edit_publish: "Avaliação editada e publicada",
+    post_publish: "Publicação aprovada",
+    post_edit_publish: "Publicação editada e publicada",
     branch_create: "Comunidade criada",
     branch_access_update: "Permissões da comunidade",
     post_pin: "Tópico fixado/desafixado",
@@ -1255,6 +1294,232 @@ function exportAuditCsv(){
     ECL.toast("CSV exportado.");
 
 }
+
+
+/* MODERAÇÃO (fila) */
+
+var modQueueRows = [];
+
+async function loadModQueue(){
+
+    var el = document.getElementById("modQueueList");
+    var s = getSession();
+
+    if(!configured || !sb || !s){
+        el.innerHTML =
+            '<div class="cellmut">Inicia sessão para ver a fila.</div>';
+        return;
+    }
+
+    el.textContent = "A carregar...";
+
+    var r = await sb.rpc("mod_queue_list",{ p_token:s.token });
+
+    if(r.error){
+
+        console.error(r.error);
+
+        if(isAuthErr(r.error)){
+            authFail();
+            return;
+        }
+
+        modQueueRows = [];
+
+        el.innerHTML = '<div class="cellmut">' +
+            esc(r.error.message || "Erro ao carregar a fila.") +
+            '</div>';
+
+        return;
+    }
+
+    modQueueRows = (r.data && r.data.rows) || [];
+
+    renderModQueue();
+
+}
+
+function renderModQueue(){
+
+    var el = document.getElementById("modQueueList");
+
+    if(!modQueueRows.length){
+        el.innerHTML =
+            '<div class="cellmut">Fila vazia. Nada a moderar.</div>';
+        return;
+    }
+
+    el.innerHTML =
+        '<div class="twrap"><table class="tbl">' +
+        '<thead><tr>' +
+        '<th>Autor</th>' +
+        '<th>Tipo</th>' +
+        '<th>Conteúdo</th>' +
+        '<th>Enviado</th>' +
+        '<th>Ações</th>' +
+        '</tr></thead><tbody>' +
+        modQueueRows.map(function(q){
+
+            var p = q.payload || {};
+            var kind = q.kind === "rating" ? "Avaliação" : "Fórum";
+            var body;
+
+            if(q.kind === "rating"){
+                body =
+                    'Clareza ' + esc(p.clareza) +
+                    ' · Apoio ' + esc(p.apoio) +
+                    ' · Justiça ' + esc(p.justica) +
+                    '<div class="cellmut">' +
+                    esc(p.comment || "Sem comentário.") +
+                    '</div>';
+            }else{
+                body =
+                    (p.title ? '<b>' + esc(p.title) + '</b>' : "") +
+                    '<div class="cellmut">' +
+                    esc((p.content || "").slice(0, 300)) +
+                    '</div>';
+            }
+
+            return '<tr data-qid="' + q.id + '">' +
+                '<td>' + esc(q.author || "—") + '</td>' +
+                '<td>' + kind +
+                    '<div class="cellmut">' +
+                    esc(p.op === "edit" ? "edição" :
+                        p.rating_id ? "edição" : "nova") +
+                    '</div></td>' +
+                '<td class="body">' + body + '</td>' +
+                '<td class="cellmut">' +
+                    esc(ECL.fmtDateTime(q.created_at)) + '</td>' +
+                '<td class="actions">' +
+                    '<button data-qpub="' + q.id + '">Aprovar</button> ' +
+                    '<button class="abtn" data-qedit="' + q.id + '">' +
+                    'Editar e publicar</button>' +
+                '</td>' +
+            '</tr>';
+
+        }).join("") +
+        '</tbody></table></div>' +
+        '<div data-qeditbox class="hide" style="margin-top:10px">' +
+            '<textarea rows="3" maxlength="2000" ' +
+                'aria-label="Texto corrigido"></textarea>' +
+            '<button data-qsave>Publicar editado</button> ' +
+            '<button class="abtn" data-qcancel>Cancelar</button>' +
+            '<span class="msg" data-qmsg></span>' +
+        '</div>';
+
+}
+
+document.getElementById("modQueueList").addEventListener("click", async function(e){
+
+    var s = getSession();
+
+    if(!s)
+        return;
+
+    var pub = e.target.closest("[data-qpub]");
+
+    if(pub){
+
+        pub.disabled = true;
+
+        var r = await sb.rpc("mod_queue_decide",{
+            p_token: s.token,
+            p_id: Number(pub.getAttribute("data-qpub")),
+            p_action: "publish"
+        });
+
+        pub.disabled = false;
+
+        if(r.error){
+            console.error(r.error);
+            ECL.toast(r.error.message || "Erro ao publicar.","err");
+            return;
+        }
+
+        ECL.toast("Publicado.");
+        loadModQueue();
+        return;
+
+    }
+
+    var ed = e.target.closest("[data-qedit]");
+
+    if(ed){
+
+        var box = document.querySelector("[data-qeditbox]");
+        var row = modQueueRows.find(function(q){
+            return Number(q.id) === Number(ed.getAttribute("data-qedit"));
+        });
+
+        if(!box || !row)
+            return;
+
+        box.classList.remove("hide");
+        box.setAttribute("data-for", row.id);
+
+        var ta = box.querySelector("textarea");
+        var p = row.payload || {};
+
+        ta.value = row.kind === "rating"
+            ? (p.comment || "")
+            : (p.content || "");
+
+        box.querySelector("[data-qmsg]").textContent = "";
+        ta.focus();
+        return;
+
+    }
+
+    var ca = e.target.closest("[data-qcancel]");
+
+    if(ca){
+        var box2 = document.querySelector("[data-qeditbox]");
+        box2.classList.add("hide");
+        box2.removeAttribute("data-for");
+        return;
+    }
+
+    var sv = e.target.closest("[data-qsave]");
+
+    if(sv){
+
+        var box3 = document.querySelector("[data-qeditbox]");
+        var forId = Number(box3.getAttribute("data-for"));
+        var ta2 = box3.querySelector("textarea");
+        var msg = box3.querySelector("[data-qmsg]");
+        var txt = ta2.value.trim();
+
+        if(!txt){
+            msg.textContent = "O texto não pode ficar vazio.";
+            return;
+        }
+
+        sv.disabled = true;
+
+        var r2 = await sb.rpc("mod_queue_decide",{
+            p_token: s.token,
+            p_id: forId,
+            p_action: "publish",
+            p_content: txt
+        });
+
+        sv.disabled = false;
+
+        if(r2.error){
+            console.error(r2.error);
+            msg.textContent = r2.error.message || "Erro ao publicar.";
+            return;
+        }
+
+        ECL.toast("Editado e publicado.");
+        box3.classList.add("hide");
+        box3.removeAttribute("data-for");
+        loadModQueue();
+        return;
+
+    }
+
+});
 
 
 /* LOAD DATA */

@@ -204,6 +204,114 @@ check("mod_log has tags_set",
 const gt = await db.query("select has_table_privilege('anon', 'public.user_tags', 'select') as ok");
 check("anon can read user_tags", gt.rows[0].ok === true, JSON.stringify(gt.rows[0]));
 
+// ---------- moderation queue: 1/5 rule + word detector ----------
+
+const tid2 = (await db.query(
+  "insert into public.teachers (name, subject) values ('Fila','M') returning id")).rows[0].id;
+
+// detector unit checks
+const det = await db.query(
+  "select private.is_flagged('este professor é um caralho') as a," +
+  " private.is_flagged('fds à tarde') as b," +
+  " private.is_flagged('filho da puta') as c," +
+  " private.is_flagged('ótimo professor, claras explicações') as d," +
+  " private.is_flagged('bom fim de semana') as e");
+check("is_flagged detects words",
+  det.rows[0].a === true && det.rows[0].b === true && det.rows[0].c === true &&
+  det.rows[0].d === false && det.rows[0].e === false,
+  JSON.stringify(det.rows[0]));
+
+// 1/5 rule: score 1 without comment → error
+await expectErr("rating 1 needs comment",
+  () => rpc("rating_create", lp.token, tid2, 1, 3, 3, ""),
+  /Comentário obrigatório/);
+await expectErr("rating 5 needs comment (update)",
+  async () => {
+    const r = await rpc("rating_create", lp.token, tid2, 3, 3, 3, "ok");
+    return rpc("rating_update", lp.token, r.id, 5, 3, 3, null);
+  },
+  /Comentário obrigatório/);
+
+// flagged comment → pending, nothing published
+const flag1 = await rpc("rating_create", lp.token, tid2, 4, 4, 4, "que merda de aula");
+check("flagged rating returns pending", flag1.pending === true, JSON.stringify(flag1));
+const pub1 = await db.query(
+  "select count(*)::int n, max(comment) c from public.ratings where teacher_id = $1",
+  [tid2]);
+check("flagged rating not published",
+  pub1.rows[0].n === 1 && pub1.rows[0].c === "ok",
+  JSON.stringify(pub1.rows[0]));
+const q1 = await db.query(
+  "select count(*)::int n from public.mod_queue where kind = 'rating'");
+check("flagged rating queued", q1.rows[0].n === 1, JSON.stringify(q1.rows[0]));
+
+// my_pending sees it
+const mp = await rpc("my_pending", lp.token);
+check("my_pending lists row",
+  (mp.rows || []).length === 1 && mp.rows[0].kind === "rating",
+  JSON.stringify(mp.rows));
+
+// resubmit with different bad words → replaces (still 1 row)
+await rpc("rating_create", lp.token, tid2, 2, 2, 2, "otário demais");
+const q2 = await db.query(
+  "select count(*)::int n, max(payload->>'comment') c " +
+  "from public.mod_queue where kind = 'rating'");
+check("resubmit replaces pending",
+  q2.rows[0].n === 1 && q2.rows[0].c === "otário demais",
+  JSON.stringify(q2.rows[0]));
+
+// clean resubmit → publishes AND clears pending
+const clean = await rpc("rating_create", lp.token, tid2, 4, 4, 4, "boa aula");
+check("clean rating publishes", !!clean.id && !clean.pending, JSON.stringify(clean));
+const q3 = await db.query("select count(*)::int n from public.mod_queue");
+check("clean resubmit clears pending", q3.rows[0].n === 0, JSON.stringify(q3.rows[0]));
+
+// mod_queue_list: plain user rejected, moderator ok
+await expectErr("mod_queue_list requires mod",
+  () => rpc("mod_queue_list", lp.token), /permissões/);
+
+// queue a post (flagged forum topic) + moderator decides with edit
+const fq = await rpc("forum_create", laOk.token, "Topico limpo", "conteudo com fds aqui");
+check("flagged forum post pending", fq.pending === true, JSON.stringify(fq));
+const qlist = await rpc("mod_queue_list", lb.token);
+check("mod_queue_list returns row",
+  (qlist.rows || []).length === 1 && qlist.rows[0].kind === "post" &&
+  qlist.rows[0].author === "alice",
+  JSON.stringify(qlist.rows));
+
+const decided = await rpc("mod_queue_decide", lb.token, qlist.rows[0].id,
+  "publish", "conteudo limpo pelo moderator");
+check("mod_queue_decide publishes edited",
+  !!decided.id && decided.action === "post_edit_publish",
+  JSON.stringify(decided));
+const pubPost = await db.query(
+  "select content from public.forum_posts where id = $1", [decided.id]);
+check("edited content live",
+  pubPost.rows[0] && pubPost.rows[0].content === "conteudo limpo pelo moderator",
+  JSON.stringify(pubPost.rows));
+const q4 = await db.query("select count(*)::int n from public.mod_queue");
+check("queue empty after decide", q4.rows[0].n === 0, JSON.stringify(q4.rows[0]));
+
+// audit: actor = moderator (bobby), action recorded
+const log3 = await rpc("mod_log_list", lb.token);
+const decRow = (log3.rows || []).find(r => r.action === "post_edit_publish");
+check("mod_log has post_edit_publish by mod",
+  !!decRow && decRow.actor === "bobby" && decRow.detail &&
+  decRow.detail.edited === true && decRow.detail.author === "alice",
+  JSON.stringify(decRow));
+
+// approve as-is → post_publish (no edit)
+const fq2 = await rpc("forum_create", laOk.token, "Topico dois", "resposta com pqp");
+const qlist2 = await rpc("mod_queue_list", lb.token);
+const decided2 = await rpc("mod_queue_decide", lb.token, qlist2.rows[0].id, "publish");
+check("approve as-is → post_publish",
+  decided2.action === "post_publish" && !!decided2.id, JSON.stringify(decided2));
+
+// pending rows are invisible to anon REST (RLS, no policies)
+const rls = await db.query(
+  "select relrowsecurity rl from pg_class where oid = 'public.mod_queue'::regclass");
+check("mod_queue RLS on", rls.rows[0].rl === true, JSON.stringify(rls.rows[0]));
+
 await db.end();
 await ep.stop();
 

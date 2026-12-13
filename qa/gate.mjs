@@ -1254,6 +1254,36 @@ for(const [w,h] of widths){
     log("conta session + rows", r.name === "gate" && r.rows === 1 && /Clareza 4/.test(r.meta) && r.cmt === "Bom professor", JSON.stringify(r));
     log("conta row date", /10\/10\/2026/.test(r.meta), r.meta);
 
+    // admin button: hidden for plain users, shown for moderators+
+    const admHidden = await browserPage.evaluate(() => {
+      const a = document.getElementById("cAdmin");
+      return { exists: !!a, href: a ? a.getAttribute("href") : "",
+        hidden: a ? a.classList.contains("hide") : null };
+    });
+    log("conta admin btn hidden (user)",
+      admHidden.exists && admHidden.href === "admin.html" && admHidden.hidden,
+      JSON.stringify(admHidden));
+
+    await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "moderator", id: "u1", created_at: "2026-01-05T00:00:00Z"
+    })));
+    const errsMod = await open(browserPage, "conta.html", 1440, 900);
+    const admShown = await browserPage.evaluate(() => {
+      const a = document.getElementById("cAdmin");
+      return { hidden: a ? a.classList.contains("hide") : null,
+        visible: a ? getComputedStyle(a).display !== "none" : false };
+    });
+    log("conta admin btn shown (moderator)",
+      !admShown.hidden && admShown.visible,
+      JSON.stringify({ admShown, errs: errsMod }));
+    // restore the user session the rest of the block expects
+    await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "user", id: "u1", created_at: "2026-01-05T00:00:00Z"
+    })));
+    await open(browserPage, "conta.html", 1440, 900);
+
     // open edit: score inputs populated (scores now editable)
     await browserPage.click('[data-edit-btn="7"]');
     await new Promise(r2 => setTimeout(r2, 250));

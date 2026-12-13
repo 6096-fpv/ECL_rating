@@ -1,4 +1,5 @@
 setup.sql
+teachers.txt
 qa/node_modules
 qa/fixtures
 qa/shots

@@ -21,7 +21,7 @@ function fileUrl(p){
 
 fs.mkdirSync(OUT, { recursive: true });
 
-const pages = ["index.html","top.html","forum.html","teacher.html","conta.html","auth.html","admin.html","perfil.html"];
+const pages = ["index.html","top.html","forum.html","teacher.html","conta.html","auth.html","admin.html","perfil.html","fechado.html"];
 const widths = [[1440,900],[834,1112],[390,844]];
 
 const browser = await puppeteer.launch({
@@ -93,6 +93,9 @@ const browserPage = await browser.newPage();
     // pre-accept the cookie bar so it never overlays clicks below;
     // block 10 re-tests it from a clean state
     localStorage.setItem("ecl-consent", "all");
+    // site-closure redirect is off during QA (block 11 tests it);
+    // real visitors have no flag → everything except admin redirects
+    localStorage.setItem("ecl-open", "1");
   });
 }
 
@@ -2523,6 +2526,45 @@ if(THEME === "light"){
 
   // leave the run in the accepted state
   await browserPage.evaluate(() => localStorage.setItem("ecl-consent", "all"));
+}
+
+// 11. site closure: fechado.html shows the notice; every page except
+// admin.html redirects to it when the QA flag (ecl-open) is absent
+{
+  await browserPage.evaluate(() => localStorage.setItem("ecl-open", "1"));
+  const errs = await open(browserPage, "fechado.html", 1440, 900);
+  const fc = await browserPage.evaluate(() => ({
+    h1: (document.querySelector(".closed h1") || {}).textContent || "",
+    txt: document.body.textContent || "",
+    noindex: (document.querySelector('meta[name="robots"]') || {}).content || "",
+    css: getComputedStyle(document.body).backgroundColor
+  }));
+  log("closure page notice",
+    /Site encerrado/.test(fc.h1) &&
+      /encerrado até nova comunicação/.test(fc.txt) &&
+      /noindex/.test(fc.noindex),
+    JSON.stringify({ h1: fc.h1, noindex: fc.noindex }));
+  await browserPage.screenshot({
+    path: path.join(OUT, "fechado-" + THEME + ".png"), fullPage: false });
+
+  // without the QA flag, index redirects to the closure page
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-open"));
+  await browserPage.goto(fileUrl(path.join(BASE, "index.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const redirUrl = browserPage.url();
+  log("index redirects to closure", redirUrl.includes("fechado.html"), redirUrl);
+
+  // admin.html must NOT redirect (staff access kept)
+  await browserPage.goto(fileUrl(path.join(BASE, "admin.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const adminUrl = browserPage.url();
+  log("admin not redirected", adminUrl.includes("admin.html"), adminUrl);
+
+  // restore the QA flag for anything that runs after this block
+  await browserPage.evaluate(() => localStorage.setItem("ecl-open", "1"));
+  log("closure no page errors", errs.length === 0, errs.join("; "));
 }
 
 await browser.close();

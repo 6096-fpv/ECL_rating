@@ -41,14 +41,16 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   RPC — ratings, forum create/reply/edit/vote/pin/delete, branches,
   country, roles/mute/ban, teachers, tags, moderation queue — raises
   *Associa um email à conta antes de continuar.* when the account has
-  no email. The only allowed action is `user_set_email` (own session,
-  domain-checked, unique). `app.js` additionally redirects bound-less
-  sessions to `conta.html` (UX only; the server is authoritative).
+  no email. The only allowed action is `user_set_email` (own custom
+  session **plus** a Supabase Auth JWT: it reads `auth.jwt()`, requires
+  `email_verified = true` and the school domain — no manual address
+  entry exists). `app.js` additionally redirects bound-less sessions to
+  `conta.html` (UX only; the server is authoritative).
 - **Registration by form was removed** (`register` RPC dropped): anyone
   could have typed another person's address. New accounts are created
   **only** by `login_google` (Google-verified email + domain); the
   password path remains solely for pre-existing accounts, which bind
-  their own address via `user_set_email`.
+  their address through Google with the same claims check.
 - `login_google()`: reads Supabase Auth claims via `auth.jwt()` —
   requires `email_verified = true` **and** the `@eclisboa.net` domain,
   upserts the account (username derived from the local part,
@@ -126,10 +128,6 @@ Last audit: 2026-10-21 (static client + Supabase backend).
 - No rate limiting on RPCs beyond what Supabase applies
   (login itself has the per-username brute-force throttle above).
 - Users may vote on their own forum posts.
-- `user_set_email` is self-declared (no outbound email exists to prove
-  ownership); a legacy account could bind an address it does not own,
-  which would funnel that address's Google sign-in into it. Bounded to
-  the school domain and to accounts that already existed.
 - No CSP headers (depends on the static host); meta-CSP is a possible
   future hardening.
 

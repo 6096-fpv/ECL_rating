@@ -78,6 +78,17 @@ async function expectErr(name, fn, re) {
   }
 }
 
+// claims do Supabase Auth (auth.jwt() stub lê este GUC) — usado por
+// login_google e user_set_email
+async function withClaims(claims, fn) {
+  await db.query("select set_config('request.jwt.claims', $1, false)",
+    [JSON.stringify(claims)]);
+  try { return await fn(); }
+  finally {
+    await db.query("select set_config('request.jwt.claims', '', false)");
+  }
+}
+
 // three users: alice (future owner), bobby (future mod), plain1 (always plain)
 // — o registo por formulário foi removido (só login_google cria contas
 // novas); aqui criamos diretamente, como faziam as contas antigas
@@ -371,15 +382,26 @@ await expectErr("legacy blocked: mod_queue_decide",
   () => rpc("mod_queue_decide", lLg.token, 1, "publish"),
   /Sem permissões|Associa um email/);
 
-// user_set_email: doménio, duplicado, sucesso
+// user_set_email: prova de posse só via Google (auth.jwt claims)
+await expectErr("user_set_email needs Google claims",
+  () => rpc("user_set_email", lLg.token),
+  /não confirmado/);
 await expectErr("user_set_email rejects foreign domain",
-  () => rpc("user_set_email", lLg.token, "x@gmail.com"),
+  () => withClaims({ email: "x@gmail.com", email_verified: true },
+    () => rpc("user_set_email", lLg.token)),
   /@eclisboa\.net/);
-const se = await rpc("user_set_email", lLg.token, "legacy@eclisboa.net");
-check("user_set_email binds", se.ok === true && se.email === "legacy@eclisboa.net",
-  JSON.stringify(se));
+await expectErr("user_set_email rejects unverified",
+  () => withClaims({ email: "legacy@eclisboa.net", email_verified: false },
+    () => rpc("user_set_email", lLg.token)),
+  /não confirmado/);
+const se = await withClaims(
+  { email: "legacy@eclisboa.net", email_verified: true },
+  () => rpc("user_set_email", lLg.token));
+check("user_set_email binds via Google claims",
+  se.ok === true && se.email === "legacy@eclisboa.net", JSON.stringify(se));
 await expectErr("user_set_email rejects duplicate",
-  () => rpc("user_set_email", lLg.token, "alice@eclisboa.net"),
+  () => withClaims({ email: "alice@eclisboa.net", email_verified: true },
+    () => rpc("user_set_email", lLg.token)),
   /já existe/);
 
 // depois de associar: tudo desbloqueado + login por email
@@ -393,15 +415,6 @@ check("username login blocked after bind",
   JSON.stringify(hint2));
 
 // ---------- login_google (claims via auth.jwt() stub) ----------
-
-async function withClaims(claims, fn) {
-  await db.query("select set_config('request.jwt.claims', $1, false)",
-    [JSON.stringify(claims)]);
-  try { return await fn(); }
-  finally {
-    await db.query("select set_config('request.jwt.claims', '', false)");
-  }
-}
 
 await expectErr("login_google wrong domain",
   () => withClaims({ email: "x@gmail.com", email_verified: true },

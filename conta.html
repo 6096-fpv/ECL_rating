@@ -160,19 +160,10 @@ margin-right:0;
 
     <div class="mut" id="cEmailNow" style="margin-bottom:8px">…</div>
 
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <input
-        id="cEmail"
-        type="email"
-        placeholder="nome@eclisboa.net"
-        aria-label="Email"
-        autocomplete="email"
-        autocapitalize="none"
-        spellcheck="false"
-        maxlength="100"
-        style="flex:1 1 240px;margin-bottom:0"
-      >
-      <button id="cEmailSave">Guardar</button>
+    <div id="cEmailBind">
+      <button type="button" id="cEmailGoogle" class="logout">
+        Associar com Google
+      </button>
       <span class="msg" id="cEmailMsg"></span>
     </div>
 
@@ -372,9 +363,8 @@ function paintHead(){
   $("bindWarn").classList.toggle("hide", !!sess.email);
   $("cEmailNow").textContent = sess.email
     ? "Email associado: " + sess.email
-    : "Sem email associado.";
-  if(!$("cEmail").value || $("cEmail").value === sess.email)
-    $("cEmail").value = sess.email || "";
+    : "Sem email associado — associa com Google (@eclisboa.net).";
+  $("cEmailBind").classList.toggle("hide", !!sess.email);
 
 }
 
@@ -785,62 +775,68 @@ $("cOut").onclick = function(){
 
 };
 
-/* associar email (única ação permitida enquanto não houver um) */
-$("cEmailSave").onclick = function(){
+/* associar email: só via Google — o servidor lê auth.jwt()
+   (email_verified + doménio); nenhum email manual é aceite */
+$("cEmailGoogle").onclick = function(){
 
   var m = $("cEmailMsg");
-  var btn = $("cEmailSave");
-  var v = $("cEmail").value.trim().toLowerCase();
 
   m.textContent = "";
 
-  if(!configured || !sb)
-    return;
-
-  if(!/^[^@\s]+@eclisboa\.net$/.test(v)){
-    m.textContent = "Usa um email @eclisboa.net.";
+  if(!configured || !sb || !sb.auth){
+    m.textContent = "A base de dados ainda não está configurada.";
     return;
   }
 
-  btn.disabled = true;
-
-  sb.rpc("user_set_email",{
-    p_token: sess.token,
-    p_email: v
-  }).then(function(r){
-
-    btn.disabled = false;
-
-    if(r.error){
-
-      console.error(r.error);
-
-      var em = r.error.message || "Erro ao guardar.";
-
-      if(/sess.o/i.test(em)){
-        endSession();
-        location.replace("auth.html?next=conta.html");
-        return;
-      }
-
-      m.textContent = em;
-      return;
-
+  sb.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: location.href.split("#")[0]
     }
-
-    sess.email = (r.data && r.data.email) || v;
-    ECL.saveSession(sess);
-
-    paintHead();
-
-    ECL.toast("Email associado.");
-
   }).catch(function(){
-    btn.disabled = false;
-    m.textContent = "Erro de rede.";
+    m.textContent = "Erro ao iniciar sessão com Google.";
   });
 
 };
+
+/* voltou do Google com sessão Supabase? associa à conta atual */
+if(!sess.email && sb && sb.auth){
+
+  sb.auth.getSession().then(function(res){
+
+    var as = res && res.data && res.data.session;
+
+    if(!as)
+      return;
+
+    sb.rpc("user_set_email",{ p_token: sess.token }).then(function(r){
+
+      if(r.error || !r.data || !r.data.email){
+
+        sb.auth.signOut().catch(function(){});
+        $("cEmailMsg").textContent =
+          (r.error && r.error.message) ||
+          (r.data && r.data.error) ||
+          "Erro ao associar o email.";
+        return;
+
+      }
+
+      sess.email = r.data.email;
+      ECL.saveSession(sess);
+
+      paintHead();
+      ECL.toast("Email associado com Google.");
+      sb.auth.signOut().catch(function(){});
+
+    }).catch(function(){
+      sb.auth.signOut().catch(function(){});
+      $("cEmailMsg").textContent = "Erro de rede.";
+    });
+
+  });
+
+}
 
 paintHead();
 

@@ -1276,10 +1276,12 @@ for(const [w,h] of widths){
     } else if(u.includes("/rpc/user_set_email")){
       emCalled = true;
       emBody = req.postData();
-      let parsed = {};
-      try{ parsed = JSON.parse(req.postData() || "{}"); }catch(e){}
       req.respond({ status: 200, headers: CORS, contentType: "application/json",
-        body: JSON.stringify({ ok: true, email: parsed.p_email }) });
+        body: JSON.stringify({ ok: true, email: "novo@eclisboa.net" }) });
+    } else if(u.includes("/auth/v1/")){
+      // endpoints do Supabase Auth (signOut pós-associação etc.)
+      req.respond({ status: 200, headers: CORS, contentType: "application/json",
+        body: JSON.stringify({}) });
     } else if(u.includes("/rest/v1/user_tags")){
       req.respond({ status: 200, headers: CORS, contentType: "application/json",
         body: JSON.stringify([{ user_id: "u1", tag_id: 1, tags: { label: "Aveniggers Clan" } }]) });
@@ -1288,6 +1290,13 @@ for(const [w,h] of widths){
         body: JSON.stringify([{ id: 1, label: "Aveniggers Clan" }, { id: 2, label: "QA Tag" }]) });
     } else if(u.includes("/rpc/logout")){
       req.respond({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({}) });
+    } else if(u.includes("/rpc/")){
+      // genéricas (ex.: news_count com o JWT plantado) — não sair para a API real
+      req.respond({ status: 200, headers: CORS, contentType: "application/json",
+        body: JSON.stringify({}) });
+    } else if(u.includes("/rest/v1/")){
+      req.respond({ status: 200, headers: CORS, contentType: "application/json",
+        body: JSON.stringify([]) });
     } else {
       req.continue();
     }
@@ -1427,7 +1436,7 @@ for(const [w,h] of widths){
       bnd.bannerHidden && /gate@eclisboa\.net/.test(bnd.now),
       JSON.stringify(bnd));
 
-    // conta sem email → banner + fluxo de associação
+    // conta sem email → banner + botão Google (sem campo manual)
     await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
       token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
       username: "gate", role: "user", id: "u1", created_at: "2026-01-05T00:00:00Z"
@@ -1435,44 +1444,51 @@ for(const [w,h] of widths){
     await open(browserPage, "conta.html", 1440, 900);
     const unb = await browserPage.evaluate(() => ({
       banner: !document.getElementById("bindWarn").classList.contains("hide"),
-      now: (document.getElementById("cEmailNow") || {}).textContent || ""
+      now: (document.getElementById("cEmailNow") || {}).textContent || "",
+      googleBtn: !!document.getElementById("cEmailGoogle"),
+      googleTxt: ((document.getElementById("cEmailGoogle") || {}).textContent || "").trim(),
+      noManualInput: !document.getElementById("cEmail") &&
+        !document.getElementById("cEmailSave")
     }));
-    log("conta bind banner when unbound",
-      unb.banner && /Sem email associado/.test(unb.now), JSON.stringify(unb));
+    log("conta bind banner + google button when unbound",
+      unb.banner && /Sem email associado/.test(unb.now) &&
+        unb.googleBtn && /Google/.test(unb.googleTxt) && unb.noManualInput,
+      JSON.stringify(unb));
 
-    // domínio inválido → erro inline, nenhum RPC
+    // troca automática: planta uma sessão Supabase (retorno do OAuth) e
+    // verifica que user_set_email dispara só com p_token (sem p_email)
     await browserPage.evaluate(() => {
-      const el = document.getElementById("cEmail");
-      el.value = "x@gmail.com";
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      localStorage.setItem(
+        "sb-qsnncbwoybwkhwyepaai-auth-token",
+        JSON.stringify({
+          access_token: "fake-google-jwt",
+          refresh_token: "fake-refresh",
+          token_type: "bearer",
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          expires_in: 3600,
+          user: { id: "u1", email: "novo@eclisboa.net",
+                  email_verified: true, role: "authenticated" }
+        }));
     });
-    await browserPage.click("#cEmailSave");
-    await new Promise(r2 => setTimeout(r2, 300));
-    const badEm = await browserPage.evaluate(() => ({
-      msg: (document.getElementById("cEmailMsg") || {}).textContent || ""
-    }));
-    log("conta email domain validation",
-      /@eclisboa\.net/.test(badEm.msg) && !emCalled, JSON.stringify(badEm));
-
-    // domínio válido → payload p_email, banner some, sessão atualizada
-    await browserPage.evaluate(() => {
-      const el = document.getElementById("cEmail");
-      el.value = "novo@eclisboa.net";
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await browserPage.click("#cEmailSave");
-    await new Promise(r2 => setTimeout(r2, 500));
+    await browserPage.goto(fileUrl(path.join(BASE, "conta.html")),
+      { waitUntil: "domcontentloaded", timeout: 60000 });
+    // espera a troca automática (rpc → toast dura ~3.4s: assert rápido)
+    for(let i = 0; i < 40 && !emCalled; i++)
+      await new Promise(r2 => setTimeout(r2, 100));
+    await new Promise(r2 => setTimeout(r2, 150));
     let emObj = null;
     try { emObj = emBody ? JSON.parse(emBody) : null; } catch(e) {}
     const okEm = await browserPage.evaluate(() => ({
       banner: document.getElementById("bindWarn").classList.contains("hide"),
+      now: (document.getElementById("cEmailNow") || {}).textContent || "",
       sess: (JSON.parse(localStorage.getItem("ecl-session") || "{}").email) || "",
-      toast: !!document.querySelector("#eclToasts .toast")
+      toast: !!document.querySelector("#eclToasts .toast"),
+      supabaseGone: !localStorage.getItem("sb-qsnncbwoybwkhwyepaai-auth-token")
     }));
-    log("conta email bind payload + unlock",
-      emCalled && emObj && emObj.p_email === "novo@eclisboa.net" &&
-        emObj.p_token === "gate-fake" && okEm.banner &&
-        okEm.sess === "novo@eclisboa.net" && okEm.toast,
+    log("conta google bind exchange (p_token only)",
+      emCalled && emObj && emObj.p_token === "gate-fake" &&
+        !("p_email" in (emObj || {})) && okEm.banner &&
+        okEm.sess === "novo@eclisboa.net" && okEm.toast && okEm.supabaseGone,
       JSON.stringify({ emCalled, emObj, okEm }));
 
     // repor a sessão "bound" que o resto do bloco espera

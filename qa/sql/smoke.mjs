@@ -382,25 +382,36 @@ await expectErr("legacy blocked: mod_queue_decide",
   () => rpc("mod_queue_decide", lLg.token, 1, "publish"),
   /Sem permissões|Associa um email/);
 
+// claims no formato real do Supabase: email_verified vive dentro de
+// user_metadata (é o que quebrou em produção) e provider garante Google
+const gClaims = (email, verified) => ({
+  app_metadata: { provider: "google" },
+  user_metadata: { email, email_verified: verified }
+});
+
 // user_set_email: prova de posse só via Google (auth.jwt claims)
 await expectErr("user_set_email needs Google claims",
   () => rpc("user_set_email", lLg.token),
   /não confirmado/);
+await expectErr("user_set_email rejects non-google provider",
+  () => withClaims({ email: "legacy@eclisboa.net", email_verified: true,
+    app_metadata: { provider: "email" } },
+    () => rpc("user_set_email", lLg.token)),
+  /não confirmado/);
 await expectErr("user_set_email rejects foreign domain",
-  () => withClaims({ email: "x@gmail.com", email_verified: true },
+  () => withClaims(gClaims("x@gmail.com", true),
     () => rpc("user_set_email", lLg.token)),
   /@eclisboa\.net/);
 await expectErr("user_set_email rejects unverified",
-  () => withClaims({ email: "legacy@eclisboa.net", email_verified: false },
+  () => withClaims(gClaims("legacy@eclisboa.net", false),
     () => rpc("user_set_email", lLg.token)),
   /não confirmado/);
-const se = await withClaims(
-  { email: "legacy@eclisboa.net", email_verified: true },
+const se = await withClaims(gClaims("legacy@eclisboa.net", true),
   () => rpc("user_set_email", lLg.token));
-check("user_set_email binds via Google claims",
+check("user_set_email binds (user_metadata claims)",
   se.ok === true && se.email === "legacy@eclisboa.net", JSON.stringify(se));
 await expectErr("user_set_email rejects duplicate",
-  () => withClaims({ email: "alice@eclisboa.net", email_verified: true },
+  () => withClaims(gClaims("alice@eclisboa.net", true),
     () => rpc("user_set_email", lLg.token)),
   /já existe/);
 
@@ -417,25 +428,34 @@ check("username login blocked after bind",
 // ---------- login_google (claims via auth.jwt() stub) ----------
 
 await expectErr("login_google wrong domain",
-  () => withClaims({ email: "x@gmail.com", email_verified: true },
+  () => withClaims(gClaims("x@gmail.com", true),
     () => rpc("login_google")),
   /@eclisboa\.net/);
 await expectErr("login_google unverified email",
-  () => withClaims({ email: "goog@eclisboa.net", email_verified: false },
+  () => withClaims(gClaims("goog@eclisboa.net", false),
     () => rpc("login_google")),
   /não confirmado/);
 await expectErr("login_google missing claims",
   () => withClaims({}, () => rpc("login_google")),
   /não confirmado/);
+await expectErr("login_google rejects non-google provider",
+  () => withClaims({ email: "goog@eclisboa.net", email_verified: true,
+    app_metadata: { provider: "email" } },
+    () => rpc("login_google")),
+  /não confirmado/);
 
-const gOk = await withClaims({ email: "goog@eclisboa.net", email_verified: true },
+// caminho do topo do JWT (claims também são lidos no nível raiz)
+const gOk = await withClaims(
+  { email: "goog@eclisboa.net", email_verified: true,
+    app_metadata: { provider: "google" },
+    user_metadata: { email: "goog@eclisboa.net", email_verified: true } },
   () => rpc("login_google"));
 check("login_google creates account + session",
   !!(gOk.token && gOk.email === "goog@eclisboa.net" &&
      /^[a-z0-9_]{3,20}$/.test(gOk.username || "")),
   JSON.stringify({ token: !!gOk.token, email: gOk.email, username: gOk.username }));
 
-const gOk2 = await withClaims({ email: "goog@eclisboa.net", email_verified: true },
+const gOk2 = await withClaims(gClaims("goog@eclisboa.net", true),
   () => rpc("login_google"));
 check("login_google idempotent (same account)",
   gOk2.id === gOk.id && !!gOk2.token,

@@ -51,11 +51,14 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   **only** by `login_google` (Google-verified email + domain); the
   password path remains solely for pre-existing accounts, which bind
   their address through Google with the same claims check.
-- `login_google()`: reads Supabase Auth claims via `auth.jwt()` —
-  requires `email_verified = true` **and** the `@eclisboa.net` domain,
-  upserts the account (username derived from the local part,
-  sanitised to `[a-z0-9_]`, uniquified), and returns a normal custom
-  session. The client reaches it only after
+- `login_google()` / `user_set_email`: read Supabase Auth claims via
+  `auth.jwt()` — require `app_metadata.provider = 'google'` (a plain
+  `/auth/v1/signup` token is rejected), `email_verified = true` (top
+  level **or** inside `user_metadata`, where GoTrue actually puts it)
+  **and** the `@eclisboa.net` domain. `login_google` upserts the
+  account (username derived from the local part, sanitised to
+  `[a-z0-9_]`, uniquified) and returns a normal custom session. The
+  client reaches it only after
   `sb.auth.signInWithOAuth({ provider: "google" })` returns with a
   Supabase session attached to the RPC call.
 - Google provider setup (client id/secret, redirect URL) lives in the

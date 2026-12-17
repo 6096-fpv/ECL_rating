@@ -43,7 +43,7 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   *Associa um email à conta antes de continuar.* when the account has
   no email. The only allowed action is `user_set_email` (own custom
   session **plus** a Supabase Auth JWT: it reads `auth.jwt()`, requires
-  `email_verified = true` and the school domain — no manual address
+  the Google provider and the school domain — no manual address
   entry exists). `app.js` additionally redirects bound-less sessions to
   `conta.html` (UX only; the server is authoritative).
 - **Registration by form was removed** (`register` RPC dropped): anyone
@@ -53,9 +53,15 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   their address through Google with the same claims check.
 - `login_google()` / `user_set_email`: read Supabase Auth claims via
   `auth.jwt()` — require `app_metadata.provider = 'google'` (a plain
-  `/auth/v1/signup` token is rejected), `email_verified = true` (top
-  level **or** inside `user_metadata`, where GoTrue actually puts it)
-  **and** the `@eclisboa.net` domain. `login_google` upserts the
+  `/auth/v1/signup` token is rejected), a non-empty `email` claim (top
+  level or `user_metadata`) **and** the `@eclisboa.net` domain.
+  `email_verified` is deliberately **not** required: GoTrue maps it
+  inconsistently for Google Workspace accounts (observed in production
+  — a Workspace address failed the check while a Gmail address passed),
+  and it adds nothing here: Google only issues `@eclisboa.net`
+  addresses inside the school's Workspace (consumer accounts are
+  `@gmail.com` only), so provider + domain already prove membership.
+  `login_google` upserts the
   account (username derived from the local part, sanitised to
   `[a-z0-9_]`, uniquified) and returns a normal custom session. The
   client reaches it only after

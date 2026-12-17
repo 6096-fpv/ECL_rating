@@ -44,8 +44,11 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   no email. The only allowed action is `user_set_email` (own session,
   domain-checked, unique). `app.js` additionally redirects bound-less
   sessions to `conta.html` (UX only; the server is authoritative).
-- Registration (`register`) requires `p_email` (domain CHECK), plus the
-  existing username/password rules.
+- **Registration by form was removed** (`register` RPC dropped): anyone
+  could have typed another person's address. New accounts are created
+  **only** by `login_google` (Google-verified email + domain); the
+  password path remains solely for pre-existing accounts, which bind
+  their own address via `user_set_email`.
 - `login_google()`: reads Supabase Auth claims via `auth.jwt()` —
   requires `email_verified = true` **and** the `@eclisboa.net` domain,
   upserts the account (username derived from the local part,
@@ -120,14 +123,13 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   site); an XSS flaw could expose them — mitigated by the XSS posture
   above and server-side logout revocation.
 - Tokens are stored plaintext in the DB (DB access = session theft).
-- No rate limiting on register/RPCs beyond what Supabase applies
+- No rate limiting on RPCs beyond what Supabase applies
   (login itself has the per-username brute-force throttle above).
 - Users may vote on their own forum posts.
-- Password registration does **not** prove mailbox ownership (no
-  outbound email is sent); anyone able to invent an address in the
-  `@eclisboa.net` domain could register as it. The Google path *is*
-  verified by Google (`email_verified`), and the domain CHECK limits
-  the blast radius to the school domain.
+- `user_set_email` is self-declared (no outbound email exists to prove
+  ownership); a legacy account could bind an address it does not own,
+  which would funnel that address's Google sign-in into it. Bounded to
+  the school domain and to accounts that already existed.
 - No CSP headers (depends on the static host); meta-CSP is a possible
   future hardening.
 
@@ -138,8 +140,9 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   UI checks.
 - `setup.sql` is validated end-to-end against a local PostgreSQL:
   the full idempotent file runs clean, then RPC smoke tests exercise
-  register/login, throttle counting, forum CRUD, moderation and the
-  audit log.
+  login (email + legacy username + throttle), the email lock,
+  `user_set_email`, `login_google` claims, forum CRUD, moderation and
+  the audit log.
 - `setup.sql` is gitignored; schema changes are applied manually in the
   Supabase SQL Editor (migration block at the bottom of that file).
 

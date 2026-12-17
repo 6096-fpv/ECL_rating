@@ -1113,29 +1113,36 @@ for(const [w,h] of widths){
   }
 }
 
-// 5. auth: modes + underline tabs + live checklist + no-reset + inline errors
+// 5. auth: login-only (registo removido — só Google cria contas)
 {
   const errs = await open(browserPage, "auth.html?next=top.html", 1440, 900);
-  const r = await browserPage.evaluate(() => {
-    const ml = document.getElementById("modeLogin");
-    const cs = getComputedStyle(ml);
-    return {
-      modeLogin: ml.classList.contains("on"),
-      btn: (document.getElementById("auBtn")||{}).textContent || "",
-      cfgHidden: document.getElementById("cfgWarn").classList.contains("hide"),
-      tabRadius: cs.borderRadius,
-      tabBorder: cs.borderBottomWidth,
-      tabBorderOn: cs.borderBottomColor,
-      rulesShown: getComputedStyle(document.getElementById("auRules")).display !== "none",
-      lenShown: getComputedStyle(document.querySelector('[data-rule="len"]')).display !== "none",
-      matchHidden: document.querySelector('[data-rule="match"]').classList.contains("hide"),
-      warn: (document.body.textContent || "").includes("Não há recuperação por email")
-    };
-  });
-  log("auth login mode", r.modeLogin && r.btn === "Entrar" && r.cfgHidden, JSON.stringify(r));
-  log("auth underline tabs", r.tabRadius === "0px" && r.tabBorder === "2px" && r.tabBorderOn !== "rgba(0, 0, 0, 0)" && r.tabBorderOn !== "transparent",
-    JSON.stringify({ radius: r.tabRadius, border: r.tabBorder, color: r.tabBorderOn }));
-  log("auth checklist + no-reset warn", r.rulesShown && r.lenShown && r.matchHidden && r.warn, JSON.stringify(r));
+  const r = await browserPage.evaluate(() => ({
+    title: (document.getElementById("authTitle") || {}).textContent || "",
+    btn: (document.getElementById("auBtn") || {}).textContent || "",
+    cfgHidden: document.getElementById("cfgWarn").classList.contains("hide"),
+    rulesShown: getComputedStyle(document.getElementById("auRules")).display !== "none",
+    lenShown: getComputedStyle(document.querySelector('[data-rule="len"]')).display !== "none",
+    google: !!document.getElementById("auGoogle"),
+    googleTxt: ((document.getElementById("auGoogle") || {}).textContent || "").trim(),
+    placeholder: document.getElementById("auUser").placeholder,
+    warn: (document.body.textContent || "").includes("Não há recuperação por email"),
+    noMode: !document.getElementById("modeReg") && !document.getElementById("modeLogin"),
+    noEmailField: !document.getElementById("auEmail"),
+    noPass2: !document.getElementById("auPass2"),
+    noMatchRule: !document.querySelector('[data-rule="match"]'),
+    googleOnly: /Conta nova/.test(document.body.textContent || "") &&
+      /apenas com Google/.test(document.body.textContent || "")
+  }));
+  log("auth login screen (no register UI)",
+    r.title === "Entrar" && r.btn === "Entrar" && r.cfgHidden &&
+      r.noMode && r.noEmailField && r.noPass2 && r.noMatchRule && r.googleOnly,
+    JSON.stringify(r));
+  log("auth google button",
+    r.google && /Google/.test(r.googleTxt), JSON.stringify({ google: r.google, googleTxt: r.googleTxt }));
+  log("auth checklist + no-reset warn",
+    r.rulesShown && r.lenShown && r.warn &&
+      /Email ou username/.test(r.placeholder),
+    JSON.stringify(r));
 
   // live len rule: short then valid password
   await browserPage.evaluate(() => { const p = document.getElementById("auPass"); p.value = ""; p.dispatchEvent(new Event("input")); });
@@ -1148,104 +1155,39 @@ for(const [w,h] of widths){
   const valid = await browserPage.evaluate(() => document.querySelector('[data-rule="len"]').classList.contains("ok"));
   log("auth live len rule", !short && valid, JSON.stringify({ short, valid }));
 
-  // switch mode
-  await browserPage.click("#modeReg");
-  await new Promise(r2 => setTimeout(r2, 200));
-  const reg = await browserPage.evaluate(() => ({
-    btn: (document.getElementById("auBtn")||{}).textContent || "",
-    pass2: !document.getElementById("auPass2").classList.contains("hide"),
-    matchShown: !document.querySelector('[data-rule="match"]').classList.contains("hide")
+  // ident com domínio errado → erro inline, nenhum RPC
+  await browserPage.evaluate(() => {
+    const u = document.getElementById("auUser");
+    u.value = "x@gmail.com";
+    u.dispatchEvent(new Event("input"));
+  });
+  await browserPage.click("#auBtn");
+  await new Promise(r2 => setTimeout(r2, 300));
+  const domErr = await browserPage.evaluate(() => ({
+    msg: (document.getElementById("auMsg") || {}).textContent || ""
   }));
-  log("auth reg mode", reg.btn === "Criar conta" && reg.pass2 && reg.matchShown, JSON.stringify(reg));
+  log("auth ident domain validation",
+    /@eclisboa\.net/.test(domErr.msg), JSON.stringify(domErr));
 
-  // live match rule
-  await browserPage.type("#auPass2", "abcdefgh");
-  await new Promise(r2 => setTimeout(r2, 100));
-  const matchOk = await browserPage.evaluate(() => document.querySelector('[data-rule="match"]').classList.contains("ok"));
-  await browserPage.evaluate(() => { const p = document.getElementById("auPass2"); p.value = "zzzz"; p.dispatchEvent(new Event("input")); });
-  await new Promise(r2 => setTimeout(r2, 100));
-  const matchBad = await browserPage.evaluate(() => document.querySelector('[data-rule="match"]').classList.contains("ok"));
-  log("auth live match rule", matchOk && !matchBad, JSON.stringify({ matchOk, matchBad }));
-
-  // invalid username: inline error, inputs preserved
+  // username inválido → erro inline, inputs preservados
   await browserPage.evaluate(() => { const u = document.getElementById("auUser"); u.value = "x"; u.dispatchEvent(new Event("input")); });
   await browserPage.click("#auBtn");
   await new Promise(r2 => setTimeout(r2, 300));
   const err = await browserPage.evaluate(() => ({
-    msg: (document.getElementById("auMsg")||{}).textContent || "",
-    user: (document.getElementById("auUser")||{}).value || "",
-    pass: (document.getElementById("auPass")||{}).value || ""
+    msg: (document.getElementById("auMsg") || {}).textContent || "",
+    user: (document.getElementById("auUser") || {}).value || "",
+    pass: (document.getElementById("auPass") || {}).value || ""
   }));
-  log("auth inline error keeps input", err.msg.length > 0 && err.user === "x" && err.pass === "abcdefgh", JSON.stringify(err));
+  log("auth inline error keeps input",
+    err.msg.length > 0 && err.user === "x" && err.pass === "abcdefgh",
+    JSON.stringify(err));
 
-  // email: campo no registo, regra ao vivo, botão Google
-  const em = await browserPage.evaluate(() => ({
-    emailShown: !document.getElementById("auEmail").classList.contains("hide"),
-    emailRuleShown: !document.querySelector('[data-rule="email"]').classList.contains("hide"),
-    google: !!document.getElementById("auGoogle"),
-    googleTxt: ((document.getElementById("auGoogle") || {}).textContent || "").trim()
-  }));
-  log("auth reg email field + google button",
-    em.emailShown && em.emailRuleShown && em.google && /Google/.test(em.googleTxt),
-    JSON.stringify(em));
-
-  // regra ao vivo do email no registo
-  await browserPage.evaluate(() => {
-    const u = document.getElementById("auUser");
-    u.value = "novouser";
-    u.dispatchEvent(new Event("input"));
-    const e = document.getElementById("auEmail");
-    e.value = "x@gmail.com";
-    e.dispatchEvent(new Event("input"));
-    const p = document.getElementById("auPass");
-    p.value = "abcdefgh";
-    p.dispatchEvent(new Event("input"));
-    const p2 = document.getElementById("auPass2");
-    p2.value = "abcdefgh";
-    p2.dispatchEvent(new Event("input"));
-  });
-  const ruleBad = await browserPage.evaluate(() =>
-    document.querySelector('[data-rule="email"]').classList.contains("ok"));
-  await browserPage.evaluate(() => {
-    const e = document.getElementById("auEmail");
-    e.value = "aluno@eclisboa.net";
-    e.dispatchEvent(new Event("input"));
-  });
-  const ruleOk = await browserPage.evaluate(() =>
-    document.querySelector('[data-rule="email"]').classList.contains("ok"));
-  log("auth live email rule", !ruleBad && ruleOk, JSON.stringify({ ruleBad, ruleOk }));
-
-  // domínio errado → erro inline, nada enviado
-  await browserPage.evaluate(() => {
-    const e = document.getElementById("auEmail");
-    e.value = "x@gmail.com";
-    e.dispatchEvent(new Event("input"));
-  });
-  await browserPage.click("#auBtn");
-  await new Promise(r2 => setTimeout(r2, 300));
-  const emErr = await browserPage.evaluate(() => ({
-    msg: (document.getElementById("auMsg") || {}).textContent || ""
-  }));
-  log("auth register domain validation",
-    /@eclisboa\.net/.test(emErr.msg), JSON.stringify(emErr));
-
-  // modo login: campo email escondido + placeholder
-  await browserPage.click("#modeLogin");
-  await new Promise(r2 => setTimeout(r2, 200));
-  const lm = await browserPage.evaluate(() => ({
-    emailHidden: document.getElementById("auEmail").classList.contains("hide"),
-    ruleHidden: document.querySelector('[data-rule="email"]').classList.contains("hide"),
-    placeholder: document.getElementById("auUser").placeholder
-  }));
-  log("auth login mode hides email field",
-    lm.emailHidden && lm.ruleHidden && /Email ou username/.test(lm.placeholder),
-    JSON.stringify(lm));
-
-  // ligação Google/credenciais no código
+  // código: Google é o único caminho de registo (sem register/p_email)
   const aSrc = fs.readFileSync(path.join(BASE, "auth.html"), "utf8");
-  log("auth google + email wiring",
+  log("auth google-only wiring",
     /signInWithOAuth/.test(aSrc) && /login_google/.test(aSrc) &&
-      /p_email/.test(aSrc) && /p_ident/.test(aSrc),
+      /p_ident/.test(aSrc) && !/"register"/.test(aSrc) &&
+      !/p_email/.test(aSrc),
     "");
 
   log("auth no page errors", errs.length === 0, errs.join("; "));

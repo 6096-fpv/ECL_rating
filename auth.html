@@ -5,7 +5,7 @@
 <script>try{if(localStorage.getItem("ecl-open")!=="1")location.replace("fechado.html")}catch(e){location.replace("fechado.html")}</script>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://flagcdn.com; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Entrar ou criar conta para avaliar professores na plataforma da Escola Comércio de Lisboa.">
+<meta name="description" content="Entrar na plataforma de avaliação de professores da Escola Comércio de Lisboa.">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F2EE">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0D0F14">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -17,37 +17,6 @@
 <style>
 .wrap{
 max-width:420px;
-}
-
-.modes{
-display:flex;
-  gap:4px;
-  margin-bottom:16px;
-  border-bottom:1px solid var(--bd);
-}
-
-.modes a{
-text-decoration:none;
-  font-weight:700;
-  font-size:14px;
-  color:var(--mut);
-  padding:8px 12px;
-  border-bottom:2px solid transparent;
-  margin-bottom:-1px;
-  border-radius:0;
-  transition:color .15s ease,border-color .15s ease;
-}
-
-.modes a:hover{
-background:none;
-  color:var(--ac);
-  text-decoration:none;
-}
-
-.modes a.on{
-background:none;
-  color:var(--ac);
-  border-bottom-color:var(--ac);
 }
 
 .message{
@@ -131,33 +100,16 @@ margin-right:12px;
 
   <div id="authCard" class="card">
 
-    <div class="modes">
-      <a href="#" id="modeLogin" class="on">Entrar</a>
-      <a href="#" id="modeReg">Criar conta</a>
-    </div>
-
     <h2 id="authTitle">Entrar</h2>
 
     <input
       id="auUser"
-      aria-label="Username"
+      aria-label="Email ou username"
       placeholder="Email ou username"
       autocomplete="username"
       autocapitalize="none"
       spellcheck="false"
       maxlength="100"
-    >
-
-    <input
-      id="auEmail"
-      type="email"
-      aria-label="Email"
-      placeholder="Email @eclisboa.net"
-      autocomplete="email"
-      autocapitalize="none"
-      spellcheck="false"
-      maxlength="100"
-      class="hide"
     >
 
     <input
@@ -168,24 +120,17 @@ margin-right:12px;
       autocomplete="current-password"
     >
 
-    <input
-      id="auPass2"
-      type="password"
-      aria-label="Repetir palavra-passe"
-      placeholder="Repetir password"
-      autocomplete="new-password"
-      class="hide"
-    >
-
     <ul id="auRules" class="chk" aria-live="polite">
       <li data-rule="len">8 a 72 caracteres</li>
-      <li data-rule="email" class="hide">Email termina em @eclisboa.net</li>
-      <li data-rule="match" class="hide">As passwords coincidem</li>
     </ul>
 
     <button id="auBtn">Entrar</button>
 
-    <button type="button" id="auGoogle" class="logout" style="width:100%;margin-top:8px">
+    <div class="mut" style="margin-top:12px;text-align:center">
+      Conta nova?
+    </div>
+
+    <button type="button" id="auGoogle" class="logout" style="width:100%;margin-top:6px">
       Continuar com Google
     </button>
 
@@ -196,9 +141,9 @@ margin-right:12px;
     </div>
 
     <div class="mut rules">
-      Username: 3 a 20 caracteres (a-z, 0-9, _).
-      Novas contas entram com email @eclisboa.net;
-      contas antigas associam o email em «A minha conta».
+      Novas contas criam-se apenas com Google (email @eclisboa.net).
+      Contas antigas entram por email/username e associam o email
+      em «A minha conta».
     </div>
 
   </div>
@@ -231,8 +176,6 @@ try{
   }
 }catch(e){}
 
-var mode = "login";
-
 function ruleEl(k){
   return document.querySelector('[data-rule="' + k + '"]');
 }
@@ -248,68 +191,14 @@ function updRules(){
 
   setOk(ruleEl("len"), p.length >= 8 && p.length <= 72);
 
-  if(mode === "reg"){
-    setOk(ruleEl("match"), p.length > 0 && p === $("auPass2").value);
-    setOk(ruleEl("email"),
-      /^[^@\s]+@eclisboa\.net$/i.test($("auEmail").value.trim()));
-  }
-
 }
-
-function setMode(m){
-
-  mode = m;
-
-  $("authTitle").textContent = m === "login" ? "Entrar" : "Criar conta";
-  $("auBtn").textContent = m === "login" ? "Entrar" : "Criar conta";
-  $("auPass2").classList.toggle("hide", m === "login");
-  $("auEmail").classList.toggle("hide", m === "login");
-  $("auUser").placeholder = m === "login"
-    ? "Email ou username"
-    : "Username";
-  $("auPass").setAttribute(
-    "autocomplete",
-    m === "login" ? "current-password" : "new-password"
-  );
-
-  $("modeLogin").classList.toggle("on", m === "login");
-  $("modeReg").classList.toggle("on", m === "reg");
-
-  var mt = ruleEl("match");
-  if(mt)
-    mt.classList.toggle("hide", m === "login");
-
-  var et = ruleEl("email");
-  if(et)
-    et.classList.toggle("hide", m === "login");
-
-  updRules();
-
-}
-
-$("modeLogin").onclick = function(e){
-  e.preventDefault();
-  setMode("login");
-};
-
-$("modeReg").onclick = function(e){
-  e.preventDefault();
-  setMode("reg");
-};
 
 $("auUser").oninput = function(){
-  // no modo registo só caracteres de username; no login também aceita email
-  this.value = this.value.toLowerCase().replace(
-    mode === "reg" ? /[^a-z0-9_]/g : /[^a-z0-9_@.+-]/g, "");
-};
-
-$("auEmail").oninput = function(){
-  this.value = this.value.toLowerCase().replace(/\s/g, "");
-  updRules();
+  // aceita email @eclisboa.net ou username (contas antigas)
+  this.value = this.value.toLowerCase().replace(/[^a-z0-9_@.+-]/g, "");
 };
 
 $("auPass").oninput = updRules;
-$("auPass2").oninput = updRules;
 
 function showLogged(){
 
@@ -348,9 +237,7 @@ function submit(){
   var m = $("auMsg");
 
   var u = $("auUser").value.trim().toLowerCase();
-  var e = $("auEmail").value.trim().toLowerCase();
   var p = $("auPass").value;
-  var p2 = $("auPass2").value;
 
   m.textContent = "";
 
@@ -359,31 +246,15 @@ function submit(){
     return;
   }
 
-  if(mode === "login"){
-
-    // aceita email @eclisboa.net ou username (contas antigas sem email)
-    if(u.indexOf("@") >= 0){
-      if(!/^[^@\s]+@eclisboa\.net$/.test(u)){
-        m.textContent = "Usa um email @eclisboa.net.";
-        return;
-      }
-    }else if(!/^[a-z0-9_]{3,20}$/.test(u)){
-      m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
-      return;
-    }
-
-  }else{
-
-    if(!/^[a-z0-9_]{3,20}$/.test(u)){
-      m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
-      return;
-    }
-
-    if(!/^[^@\s]+@eclisboa\.net$/.test(e)){
+  // aceita email @eclisboa.net ou username (contas antigas sem email)
+  if(u.indexOf("@") >= 0){
+    if(!/^[^@\s]+@eclisboa\.net$/.test(u)){
       m.textContent = "Usa um email @eclisboa.net.";
       return;
     }
-
+  }else if(!/^[a-z0-9_]{3,20}$/.test(u)){
+    m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
+    return;
   }
 
   if(p.length < 8 || p.length > 72){
@@ -391,34 +262,14 @@ function submit(){
     return;
   }
 
-  if(mode === "reg" && p !== p2){
-    m.textContent = "As passwords não coincidem.";
-    return;
-  }
-
   var btn = $("auBtn");
 
   btn.disabled = true;
 
-  var job = mode === "login"
-    ? sb.rpc("login",{
-        p_ident:u,
-        p_password:p
-      })
-    : sb.rpc("register",{
-        p_email:e,
-        p_username:u,
-        p_password:p
-      }).then(function(r){
-        if(r.error)
-          return r;
-        return sb.rpc("login",{
-          p_ident:e,
-          p_password:p
-        });
-      });
-
-  Promise.resolve(job).then(function(r){
+  sb.rpc("login",{
+    p_ident:u,
+    p_password:p
+  }).then(function(r){
 
     btn.disabled = false;
 
@@ -509,7 +360,7 @@ if(!getSession() && sb && sb.auth){
 
 }
 
-[$("auUser"),$("auPass"),$("auPass2")].forEach(function(el){
+[$("auUser"),$("auPass")].forEach(function(el){
   el.onkeydown = function(e){
     if(e.key === "Enter")
       submit();
@@ -517,7 +368,7 @@ if(!getSession() && sb && sb.auth){
 });
 
 if(!showLogged()){
-  setMode("login");
+  updRules();
 }
 
 })();

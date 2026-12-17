@@ -11,7 +11,7 @@ Avaliação de professores da Escola de Comércio de Lisboa — notas de clareza
 | `forum.html` | Fórum: tópicos, comunidades, notificações |
 | `teacher.html?id=N` | Perfil de um professor, histograma e avaliações |
 | `perfil.html?id=U` | Perfil público de um utilizador |
-| `auth.html` | Login / registo |
+| `auth.html` | Login (email/username; contas novas só com Google) |
 | `conta.html` | Conta do utilizador (papel, país, editar publicações) |
 | `admin.html` | Painel de moderação (docentes, fórum, utilizadores, registo) |
 | `fechado.html` | Aviso de encerramento — todas as páginas (exceto `admin.html`) redirecionam para aqui |

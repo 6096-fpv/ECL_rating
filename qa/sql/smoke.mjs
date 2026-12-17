@@ -79,9 +79,17 @@ async function expectErr(name, fn, re) {
 }
 
 // three users: alice (future owner), bobby (future mod), plain1 (always plain)
-await rpc("register", "alice@eclisboa.net", "alice", "senha1234");
-await rpc("register", "bobby@eclisboa.net", "bobby", "senha1234");
-await rpc("register", "plain1@eclisboa.net", "plain1", "senha1234");
+// — o registo por formulário foi removido (só login_google cria contas
+// novas); aqui criamos diretamente, como faziam as contas antigas
+async function makeUser(username, email, pass) {
+  await db.query(
+    "insert into private.site_users (username, email, pass_hash) " +
+    "values ($1, $2, crypt($3, gen_salt('bf')))",
+    [username, email, pass]);
+}
+await makeUser("alice", "alice@eclisboa.net", "senha1234");
+await makeUser("bobby", "bobby@eclisboa.net", "senha1234");
+await makeUser("plain1", "plain1@eclisboa.net", "senha1234");
 const la = await rpc("login", "alice@eclisboa.net", "senha1234");
 const lb = await rpc("login", "bobby@eclisboa.net", "senha1234");
 const lp = await rpc("login", "plain1@eclisboa.net", "senha1234");
@@ -324,9 +332,14 @@ check("mod_queue RLS on", rls.rows[0].rl === true, JSON.stringify(rls.rows[0]));
 
 // ---------- email: domínio, login por email, bloqueio até associar ----------
 
-await expectErr("register rejects foreign domain",
-  () => rpc("register", "hack@gmail.com", "hackman", "senha1234"),
-  /@eclisboa\.net/);
+// o caminho de registo por formulário não existe (email alheio seria
+// assumível por qualquer um); contas novas só via login_google
+const regFn = await db.query(
+  "select count(*)::int n from pg_proc p " +
+  "join pg_namespace ns on ns.oid = p.pronamespace " +
+  "where p.proname = 'register' and ns.nspname = 'public'");
+check("register rpc dropped", regFn.rows[0].n === 0,
+  JSON.stringify(regFn.rows[0]));
 
 // conta já com email: username deixa de entrar
 const hint = await rpc("login", "alice", "senha1234");

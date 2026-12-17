@@ -39,6 +39,12 @@ const db = await connect("ecl_test");
 db.on("error", () => {});
 
 await db.query("create schema extensions; create extension if not exists pgcrypto;");
+// stub do Supabase Auth: auth.jwt() devolve os claims do GUC que o
+// PostgREST preenche a partir do JWT (login_google depende disto)
+await db.query(
+  "create schema auth;" +
+  "create function auth.jwt() returns jsonb language sql stable as " +
+  "$f$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $f$;");
 await db.query(`do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
@@ -73,13 +79,16 @@ async function expectErr(name, fn, re) {
 }
 
 // three users: alice (future owner), bobby (future mod), plain1 (always plain)
-await rpc("register", "alice", "senha1234");
-await rpc("register", "bobby", "senha1234");
-await rpc("register", "plain1", "senha1234");
-const la = await rpc("login", "alice", "senha1234");
-const lb = await rpc("login", "bobby", "senha1234");
-const lp = await rpc("login", "plain1", "senha1234");
+await rpc("register", "alice@eclisboa.net", "alice", "senha1234");
+await rpc("register", "bobby@eclisboa.net", "bobby", "senha1234");
+await rpc("register", "plain1@eclisboa.net", "plain1", "senha1234");
+const la = await rpc("login", "alice@eclisboa.net", "senha1234");
+const lb = await rpc("login", "bobby@eclisboa.net", "senha1234");
+const lp = await rpc("login", "plain1@eclisboa.net", "senha1234");
 check("login returns tokens", !!(la.token && lb.token && lp.token));
+check("login returns email",
+  la.email === "alice@eclisboa.net" && lb.email === "bobby@eclisboa.net",
+  JSON.stringify({ a: la.email, b: lb.email }));
 
 // forum + post_edit (own only)
 const t1 = await rpc("forum_create", la.token, "Topico um", "conteudo inicial");
@@ -94,16 +103,17 @@ await expectErr("post_edit empty", () => rpc("post_edit", la.token, t1.id, "   "
 // the raise would roll back the counter insert)
 let failErrs = 0;
 for (let i = 0; i < 5; i++) {
-  const r = await rpc("login", "alice", "errada123");
+  const r = await rpc("login", "alice@eclisboa.net", "errada123");
   if (r && r.error === "Credenciais incorretas.") failErrs++;
 }
 check("wrong password returns error json", failErrs === 5, "got " + failErrs + "/5");
-const th = await db.query("select fails from private.login_throttle where username = 'alice'");
+const th = await db.query(
+  "select fails from private.login_throttle where username = 'alice@eclisboa.net'");
 check("failures counted (fails=5)", th.rows.length === 1 && th.rows[0].fails === 5, JSON.stringify(th.rows));
-const r6 = await rpc("login", "alice", "senha1234");
+const r6 = await rpc("login", "alice@eclisboa.net", "senha1234");
 check("login throttle blocks", r6 && r6.error === "Tenta mais tarde.", JSON.stringify(r6));
 await db.query("delete from private.login_throttle");
-const laOk = await rpc("login", "alice", "senha1234");
+const laOk = await rpc("login", "alice@eclisboa.net", "senha1234");
 check("login works after reset", !!laOk.token);
 
 // alice -> owner (SQL), then promote bob to moderator via RPC (audited)
@@ -311,6 +321,103 @@ check("approve as-is → post_publish",
 const rls = await db.query(
   "select relrowsecurity rl from pg_class where oid = 'public.mod_queue'::regclass");
 check("mod_queue RLS on", rls.rows[0].rl === true, JSON.stringify(rls.rows[0]));
+
+// ---------- email: domínio, login por email, bloqueio até associar ----------
+
+await expectErr("register rejects foreign domain",
+  () => rpc("register", "hack@gmail.com", "hackman", "senha1234"),
+  /@eclisboa\.net/);
+
+// conta já com email: username deixa de entrar
+const hint = await rpc("login", "alice", "senha1234");
+check("username login rejected after bind",
+  hint && hint.error === "Esta conta já tem email — entra com o email.",
+  JSON.stringify(hint));
+
+// conta antiga sem email (criada direto na tabela): username entra
+await db.query(
+  "insert into private.site_users (username, pass_hash) " +
+  "values ('legacy1', crypt('senha1234', gen_salt('bf')))");
+const lLg = await rpc("login", "legacy1", "senha1234");
+check("legacy username login (no email)", !!lLg.token, JSON.stringify(lLg));
+
+// sem email: toda ação bloqueada excepto user_set_email
+const tLg = (await db.query(
+  "insert into public.teachers (name, subject) values ('Leg','M') returning id"
+)).rows[0].id;
+await expectErr("legacy blocked: rating_create",
+  () => rpc("rating_create", lLg.token, tLg, 4, 4, 4, "ok"),
+  /Associa um email/);
+await expectErr("legacy blocked: forum_create",
+  () => rpc("forum_create", lLg.token, "Topico leg", "conteudo"),
+  /Associa um email/);
+await expectErr("legacy blocked: user_set_country",
+  () => rpc("user_set_country", lLg.token, "PT"),
+  /Associa um email/);
+await expectErr("legacy blocked: mod_queue_decide",
+  () => rpc("mod_queue_decide", lLg.token, 1, "publish"),
+  /Sem permissões|Associa um email/);
+
+// user_set_email: doménio, duplicado, sucesso
+await expectErr("user_set_email rejects foreign domain",
+  () => rpc("user_set_email", lLg.token, "x@gmail.com"),
+  /@eclisboa\.net/);
+const se = await rpc("user_set_email", lLg.token, "legacy@eclisboa.net");
+check("user_set_email binds", se.ok === true && se.email === "legacy@eclisboa.net",
+  JSON.stringify(se));
+await expectErr("user_set_email rejects duplicate",
+  () => rpc("user_set_email", lLg.token, "alice@eclisboa.net"),
+  /já existe/);
+
+// depois de associar: tudo desbloqueado + login por email
+const rOk = await rpc("rating_create", lLg.token, tLg, 4, 4, 4, "boa aula");
+check("after bind rating works", !!rOk.id && !rOk.pending, JSON.stringify(rOk));
+const lEmail = await rpc("login", "legacy@eclisboa.net", "senha1234");
+check("login by email after bind", !!lEmail.token, JSON.stringify(lEmail));
+const hint2 = await rpc("login", "legacy1", "senha1234");
+check("username login blocked after bind",
+  hint2 && hint2.error === "Esta conta já tem email — entra com o email.",
+  JSON.stringify(hint2));
+
+// ---------- login_google (claims via auth.jwt() stub) ----------
+
+async function withClaims(claims, fn) {
+  await db.query("select set_config('request.jwt.claims', $1, false)",
+    [JSON.stringify(claims)]);
+  try { return await fn(); }
+  finally {
+    await db.query("select set_config('request.jwt.claims', '', false)");
+  }
+}
+
+await expectErr("login_google wrong domain",
+  () => withClaims({ email: "x@gmail.com", email_verified: true },
+    () => rpc("login_google")),
+  /@eclisboa\.net/);
+await expectErr("login_google unverified email",
+  () => withClaims({ email: "goog@eclisboa.net", email_verified: false },
+    () => rpc("login_google")),
+  /não confirmado/);
+await expectErr("login_google missing claims",
+  () => withClaims({}, () => rpc("login_google")),
+  /não confirmado/);
+
+const gOk = await withClaims({ email: "goog@eclisboa.net", email_verified: true },
+  () => rpc("login_google"));
+check("login_google creates account + session",
+  !!(gOk.token && gOk.email === "goog@eclisboa.net" &&
+     /^[a-z0-9_]{3,20}$/.test(gOk.username || "")),
+  JSON.stringify({ token: !!gOk.token, email: gOk.email, username: gOk.username }));
+
+const gOk2 = await withClaims({ email: "goog@eclisboa.net", email_verified: true },
+  () => rpc("login_google"));
+check("login_google idempotent (same account)",
+  gOk2.id === gOk.id && !!gOk2.token,
+  JSON.stringify({ a: gOk.id, b: gOk2.id }));
+
+// google user pode logo usar o site (tem email)
+const gPost = await rpc("forum_create", gOk.token, "Topico goog", "ola a todos");
+check("google account can post", !!gPost.id, JSON.stringify(gPost));
 
 await db.end();
 await ep.stop();

@@ -488,6 +488,18 @@ window.ECL = (function(){
 
   initCookies();
 
+  /* conta antiga sem email associado: só pode ir associar (o servidor
+     bloqueia os writes com private.need_email; isto é o UX) */
+  (function(){
+    var s = getSession();
+    if(!s || s.email)
+      return;
+    var p = location.pathname.split("/").pop() || "index.html";
+    if(p === "conta.html" || p === "auth.html")
+      return;
+    location.replace("conta.html");
+  })();
+
   if(configured){
     paintNews();
     setInterval(paintNews, 60000);

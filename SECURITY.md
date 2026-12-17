@@ -28,6 +28,34 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   exception would roll back the counter insert in the same
   transaction; the client shows `data.error` and stores no session.
 
+### Email login (domínio da escola)
+
+- Login identifier (`p_ident`): contains `@` → looked up by
+  `private.site_users.email`; otherwise by `username`, **and only while
+  `email is null`** (legacy accounts). Once an email is bound,
+  username login returns *Esta conta já tem email — entra com o email.*
+- `email text unique` with CHECK
+  `email is null or email ~ '^[^@[:space:]]+@eclisboa\.net$'`
+  (lowercase normalised in the RPCs).
+- **Lock until bound** (`private.need_email`): every token-authed write
+  RPC — ratings, forum create/reply/edit/vote/pin/delete, branches,
+  country, roles/mute/ban, teachers, tags, moderation queue — raises
+  *Associa um email à conta antes de continuar.* when the account has
+  no email. The only allowed action is `user_set_email` (own session,
+  domain-checked, unique). `app.js` additionally redirects bound-less
+  sessions to `conta.html` (UX only; the server is authoritative).
+- Registration (`register`) requires `p_email` (domain CHECK), plus the
+  existing username/password rules.
+- `login_google()`: reads Supabase Auth claims via `auth.jwt()` —
+  requires `email_verified = true` **and** the `@eclisboa.net` domain,
+  upserts the account (username derived from the local part,
+  sanitised to `[a-z0-9_]`, uniquified), and returns a normal custom
+  session. The client reaches it only after
+  `sb.auth.signInWithOAuth({ provider: "google" })` returns with a
+  Supabase session attached to the RPC call.
+- Google provider setup (client id/secret, redirect URL) lives in the
+  Supabase dashboard — outside this repository.
+
 ## Authorization
 
 - Roles: `user` < `media` < `moderator` < `admin` < `owner`
@@ -95,6 +123,11 @@ Last audit: 2026-10-21 (static client + Supabase backend).
 - No rate limiting on register/RPCs beyond what Supabase applies
   (login itself has the per-username brute-force throttle above).
 - Users may vote on their own forum posts.
+- Password registration does **not** prove mailbox ownership (no
+  outbound email is sent); anyone able to invent an address in the
+  `@eclisboa.net` domain could register as it. The Google path *is*
+  verified by Google (`email_verified`), and the domain CHECK limits
+  the blast radius to the school domain.
 - No CSP headers (depends on the static host); meta-CSP is a possible
   future hardening.
 

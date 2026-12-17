@@ -327,7 +327,8 @@ for(const [w,h] of widths){
   ];
   const fSession = {
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-    username: "gate", role: "owner", id: "u1", created_at: "2026-01-01T00:00:00Z"
+    username: "gate", role: "owner", id: "u1", email: "gate@eclisboa.net",
+    created_at: "2026-01-01T00:00:00Z"
   };
   const onReq = req => {
     const u = req.url();
@@ -554,9 +555,10 @@ for(const [w,h] of widths){
     token: "gate-fake",
     exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate",
-    role: "user"
-  })));
-  await open(browserPage, "forum.html", 1440, 900);
+    role: "user",
+    email: "gate@eclisboa.net"
+    })));
+    await open(browserPage, "forum.html", 1440, 900);
   await new Promise(r2 => setTimeout(r2, 700));
   const lg = await browserPage.evaluate(() => ({
     ntOpenShown: !document.getElementById("ntOpen").classList.contains("hide"),
@@ -608,8 +610,9 @@ for(const [w,h] of widths){
     exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate",
     role: "owner",
-    id: "u1"
-  })));
+    id: "u1",
+    email: "gate@eclisboa.net"
+    })));
   await browserPage.setViewport({ width: 1440, height: 900 });
   await browserPage.reload({ waitUntil: "networkidle2", timeout: 60000 });
   await new Promise(r2 => setTimeout(r2, 3500));
@@ -740,8 +743,8 @@ for(const [w,h] of widths){
   };
   await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-    username: "gate", role: "user", id: "u1"
-  })));
+    username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net"
+    })));
   await browserPage.setRequestInterception(true);
   browserPage.on("request", onReq);
   try {
@@ -894,8 +897,8 @@ for(const [w,h] of widths){
   };
   await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-    username: "gate", role: "user", id: "u1"
-  })));
+    username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net"
+    })));
   const rpcHits = [];
   const onReq = req => {
     const u = req.url();
@@ -1045,9 +1048,10 @@ for(const [w,h] of widths){
     await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
       token: "gate-fake",
       exp: Math.floor(Date.now() / 1000) + 3600,
-      username: "ana",
-      role: "user",
-      id: "u2"
+    username: "ana",
+    role: "user",
+    id: "u2",
+    email: "ana@eclisboa.net"
     })));
     const errs2 = await open(browserPage, "perfil.html?id=u2", 1440, 900);
     const own = await browserPage.evaluate(() => ({
@@ -1173,6 +1177,77 @@ for(const [w,h] of widths){
     pass: (document.getElementById("auPass")||{}).value || ""
   }));
   log("auth inline error keeps input", err.msg.length > 0 && err.user === "x" && err.pass === "abcdefgh", JSON.stringify(err));
+
+  // email: campo no registo, regra ao vivo, botão Google
+  const em = await browserPage.evaluate(() => ({
+    emailShown: !document.getElementById("auEmail").classList.contains("hide"),
+    emailRuleShown: !document.querySelector('[data-rule="email"]').classList.contains("hide"),
+    google: !!document.getElementById("auGoogle"),
+    googleTxt: ((document.getElementById("auGoogle") || {}).textContent || "").trim()
+  }));
+  log("auth reg email field + google button",
+    em.emailShown && em.emailRuleShown && em.google && /Google/.test(em.googleTxt),
+    JSON.stringify(em));
+
+  // regra ao vivo do email no registo
+  await browserPage.evaluate(() => {
+    const u = document.getElementById("auUser");
+    u.value = "novouser";
+    u.dispatchEvent(new Event("input"));
+    const e = document.getElementById("auEmail");
+    e.value = "x@gmail.com";
+    e.dispatchEvent(new Event("input"));
+    const p = document.getElementById("auPass");
+    p.value = "abcdefgh";
+    p.dispatchEvent(new Event("input"));
+    const p2 = document.getElementById("auPass2");
+    p2.value = "abcdefgh";
+    p2.dispatchEvent(new Event("input"));
+  });
+  const ruleBad = await browserPage.evaluate(() =>
+    document.querySelector('[data-rule="email"]').classList.contains("ok"));
+  await browserPage.evaluate(() => {
+    const e = document.getElementById("auEmail");
+    e.value = "aluno@eclisboa.net";
+    e.dispatchEvent(new Event("input"));
+  });
+  const ruleOk = await browserPage.evaluate(() =>
+    document.querySelector('[data-rule="email"]').classList.contains("ok"));
+  log("auth live email rule", !ruleBad && ruleOk, JSON.stringify({ ruleBad, ruleOk }));
+
+  // domínio errado → erro inline, nada enviado
+  await browserPage.evaluate(() => {
+    const e = document.getElementById("auEmail");
+    e.value = "x@gmail.com";
+    e.dispatchEvent(new Event("input"));
+  });
+  await browserPage.click("#auBtn");
+  await new Promise(r2 => setTimeout(r2, 300));
+  const emErr = await browserPage.evaluate(() => ({
+    msg: (document.getElementById("auMsg") || {}).textContent || ""
+  }));
+  log("auth register domain validation",
+    /@eclisboa\.net/.test(emErr.msg), JSON.stringify(emErr));
+
+  // modo login: campo email escondido + placeholder
+  await browserPage.click("#modeLogin");
+  await new Promise(r2 => setTimeout(r2, 200));
+  const lm = await browserPage.evaluate(() => ({
+    emailHidden: document.getElementById("auEmail").classList.contains("hide"),
+    ruleHidden: document.querySelector('[data-rule="email"]').classList.contains("hide"),
+    placeholder: document.getElementById("auUser").placeholder
+  }));
+  log("auth login mode hides email field",
+    lm.emailHidden && lm.ruleHidden && /Email ou username/.test(lm.placeholder),
+    JSON.stringify(lm));
+
+  // ligação Google/credenciais no código
+  const aSrc = fs.readFileSync(path.join(BASE, "auth.html"), "utf8");
+  log("auth google + email wiring",
+    /signInWithOAuth/.test(aSrc) && /login_google/.test(aSrc) &&
+      /p_email/.test(aSrc) && /p_ident/.test(aSrc),
+    "");
+
   log("auth no page errors", errs.length === 0, errs.join("; "));
 }
 
@@ -1185,12 +1260,35 @@ for(const [w,h] of widths){
   const loc = browserPage.url();
   log("conta redirects anon", loc.includes("auth.html"), loc);
 
+  // email lock: sem email associado → qualquer página cai na conta
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+    token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+    username: "gate", role: "user", id: "u1"
+  })));
+  await browserPage.goto(fileUrl(path.join(BASE, "index.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const lockUrl = browserPage.url();
+  log("email lock redirects to conta", lockUrl.includes("conta.html"), lockUrl);
+
+  // com email associado → fica na página
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+    token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+    username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net"
+  })));
+  await browserPage.goto(fileUrl(path.join(BASE, "index.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 500));
+  const openUrl = browserPage.url();
+  log("bound session stays on index", openUrl.includes("index.html"), openUrl);
+
   await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
     token: "gate-fake",
     exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate",
     role: "user",
     id: "u1",
+    email: "gate@eclisboa.net",
     created_at: "2026-01-05T00:00:00Z"
   })));
 
@@ -1198,6 +1296,8 @@ for(const [w,h] of widths){
   let updBody = null;
   let ctvCalled = false;
   let ctvBody = null;
+  let emCalled = false;
+  let emBody = null;
   const CORS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "*",
@@ -1231,6 +1331,13 @@ for(const [w,h] of widths){
       ctvBody = req.postData();
       req.respond({ status: 200, headers: CORS, contentType: "application/json",
         body: JSON.stringify({ country: "FR" }) });
+    } else if(u.includes("/rpc/user_set_email")){
+      emCalled = true;
+      emBody = req.postData();
+      let parsed = {};
+      try{ parsed = JSON.parse(req.postData() || "{}"); }catch(e){}
+      req.respond({ status: 200, headers: CORS, contentType: "application/json",
+        body: JSON.stringify({ ok: true, email: parsed.p_email }) });
     } else if(u.includes("/rest/v1/user_tags")){
       req.respond({ status: 200, headers: CORS, contentType: "application/json",
         body: JSON.stringify([{ user_id: "u1", tag_id: 1, tags: { label: "Aveniggers Clan" } }]) });
@@ -1269,7 +1376,7 @@ for(const [w,h] of widths){
 
     await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
       token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-      username: "gate", role: "moderator", id: "u1", created_at: "2026-01-05T00:00:00Z"
+      username: "gate", role: "moderator", id: "u1", email: "gate@eclisboa.net", created_at: "2026-01-05T00:00:00Z"
     })));
     const errsMod = await open(browserPage, "conta.html", 1440, 900);
     const admShown = await browserPage.evaluate(() => {
@@ -1283,7 +1390,7 @@ for(const [w,h] of widths){
     // restore the user session the rest of the block expects
     await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
       token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-      username: "gate", role: "user", id: "u1", created_at: "2026-01-05T00:00:00Z"
+      username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net", created_at: "2026-01-05T00:00:00Z"
     })));
     await open(browserPage, "conta.html", 1440, 900);
 
@@ -1368,6 +1475,71 @@ for(const [w,h] of widths){
     log("conta 1/5 needs comment",
       /Comentário obrigatório/.test(bad5.msg) && bad5.stillOpen,
       JSON.stringify(bad5));
+
+    // email: com conta associada não há banner de bloqueio
+    const bnd = await browserPage.evaluate(() => ({
+      bannerHidden: document.getElementById("bindWarn").classList.contains("hide"),
+      now: (document.getElementById("cEmailNow") || {}).textContent || ""
+    }));
+    log("conta no bind banner when bound",
+      bnd.bannerHidden && /gate@eclisboa\.net/.test(bnd.now),
+      JSON.stringify(bnd));
+
+    // conta sem email → banner + fluxo de associação
+    await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "user", id: "u1", created_at: "2026-01-05T00:00:00Z"
+    })));
+    await open(browserPage, "conta.html", 1440, 900);
+    const unb = await browserPage.evaluate(() => ({
+      banner: !document.getElementById("bindWarn").classList.contains("hide"),
+      now: (document.getElementById("cEmailNow") || {}).textContent || ""
+    }));
+    log("conta bind banner when unbound",
+      unb.banner && /Sem email associado/.test(unb.now), JSON.stringify(unb));
+
+    // domínio inválido → erro inline, nenhum RPC
+    await browserPage.evaluate(() => {
+      const el = document.getElementById("cEmail");
+      el.value = "x@gmail.com";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await browserPage.click("#cEmailSave");
+    await new Promise(r2 => setTimeout(r2, 300));
+    const badEm = await browserPage.evaluate(() => ({
+      msg: (document.getElementById("cEmailMsg") || {}).textContent || ""
+    }));
+    log("conta email domain validation",
+      /@eclisboa\.net/.test(badEm.msg) && !emCalled, JSON.stringify(badEm));
+
+    // domínio válido → payload p_email, banner some, sessão atualizada
+    await browserPage.evaluate(() => {
+      const el = document.getElementById("cEmail");
+      el.value = "novo@eclisboa.net";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await browserPage.click("#cEmailSave");
+    await new Promise(r2 => setTimeout(r2, 500));
+    let emObj = null;
+    try { emObj = emBody ? JSON.parse(emBody) : null; } catch(e) {}
+    const okEm = await browserPage.evaluate(() => ({
+      banner: document.getElementById("bindWarn").classList.contains("hide"),
+      sess: (JSON.parse(localStorage.getItem("ecl-session") || "{}").email) || "",
+      toast: !!document.querySelector("#eclToasts .toast")
+    }));
+    log("conta email bind payload + unlock",
+      emCalled && emObj && emObj.p_email === "novo@eclisboa.net" &&
+        emObj.p_token === "gate-fake" && okEm.banner &&
+        okEm.sess === "novo@eclisboa.net" && okEm.toast,
+      JSON.stringify({ emCalled, emObj, okEm }));
+
+    // repor a sessão "bound" que o resto do bloco espera
+    await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net",
+      created_at: "2026-01-05T00:00:00Z"
+    })));
+    await open(browserPage, "conta.html", 1440, 900);
 
     // country picker: preselected from own profile row + preview flag
     const ctv = await browserPage.evaluate(() => {
@@ -1472,6 +1644,7 @@ for(const [w,h] of widths){
     username: "gate",
     role: "owner",
     id: "u1",
+    email: "gate@eclisboa.net",
     created_at: "2026-01-01T00:00:00Z"
   })));
 
@@ -1519,7 +1692,8 @@ for(const [w,h] of widths){
   const decided = [];
   const sessionData = {
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-    username: "gate", role: "owner", id: "u1", created_at: "2026-01-01T00:00:00Z"
+    username: "gate", role: "owner", id: "u1", email: "gate@eclisboa.net",
+    created_at: "2026-01-01T00:00:00Z"
   };
   const rpcCalls = null; // payload capture moved to in-page sb.rpc spy
   const onReq = req => {
@@ -2173,8 +2347,8 @@ for(const [w,h] of widths){
       await open(browserPage, "index.html", 1440, 900);
       await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
         token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
-        username: "gate", role: "user", created_at: "2026-01-05T00:00:00Z"
-      })));
+    username: "gate", role: "user", email: "gate@eclisboa.net", created_at: "2026-01-05T00:00:00Z"
+    })));
       const CORS = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Headers": "*",

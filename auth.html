@@ -141,11 +141,23 @@ margin-right:12px;
     <input
       id="auUser"
       aria-label="Username"
-      placeholder="Username"
+      placeholder="Email ou username"
       autocomplete="username"
       autocapitalize="none"
       spellcheck="false"
-      maxlength="20"
+      maxlength="100"
+    >
+
+    <input
+      id="auEmail"
+      type="email"
+      aria-label="Email"
+      placeholder="Email @eclisboa.net"
+      autocomplete="email"
+      autocapitalize="none"
+      spellcheck="false"
+      maxlength="100"
+      class="hide"
     >
 
     <input
@@ -167,10 +179,15 @@ margin-right:12px;
 
     <ul id="auRules" class="chk" aria-live="polite">
       <li data-rule="len">8 a 72 caracteres</li>
+      <li data-rule="email" class="hide">Email termina em @eclisboa.net</li>
       <li data-rule="match" class="hide">As passwords coincidem</li>
     </ul>
 
     <button id="auBtn">Entrar</button>
+
+    <button type="button" id="auGoogle" class="logout" style="width:100%;margin-top:8px">
+      Continuar com Google
+    </button>
 
     <div id="auMsg" class="message" role="alert"></div>
 
@@ -180,7 +197,8 @@ margin-right:12px;
 
     <div class="mut rules">
       Username: 3 a 20 caracteres (a-z, 0-9, _).
-      Não são usados emails.
+      Novas contas entram com email @eclisboa.net;
+      contas antigas associam o email em «A minha conta».
     </div>
 
   </div>
@@ -230,8 +248,11 @@ function updRules(){
 
   setOk(ruleEl("len"), p.length >= 8 && p.length <= 72);
 
-  if(mode === "reg")
+  if(mode === "reg"){
     setOk(ruleEl("match"), p.length > 0 && p === $("auPass2").value);
+    setOk(ruleEl("email"),
+      /^[^@\s]+@eclisboa\.net$/i.test($("auEmail").value.trim()));
+  }
 
 }
 
@@ -242,6 +263,10 @@ function setMode(m){
   $("authTitle").textContent = m === "login" ? "Entrar" : "Criar conta";
   $("auBtn").textContent = m === "login" ? "Entrar" : "Criar conta";
   $("auPass2").classList.toggle("hide", m === "login");
+  $("auEmail").classList.toggle("hide", m === "login");
+  $("auUser").placeholder = m === "login"
+    ? "Email ou username"
+    : "Username";
   $("auPass").setAttribute(
     "autocomplete",
     m === "login" ? "current-password" : "new-password"
@@ -253,6 +278,10 @@ function setMode(m){
   var mt = ruleEl("match");
   if(mt)
     mt.classList.toggle("hide", m === "login");
+
+  var et = ruleEl("email");
+  if(et)
+    et.classList.toggle("hide", m === "login");
 
   updRules();
 
@@ -269,7 +298,14 @@ $("modeReg").onclick = function(e){
 };
 
 $("auUser").oninput = function(){
-  this.value = this.value.toLowerCase().replace(/[^a-z0-9_]/g,"");
+  // no modo registo só caracteres de username; no login também aceita email
+  this.value = this.value.toLowerCase().replace(
+    mode === "reg" ? /[^a-z0-9_]/g : /[^a-z0-9_@.+-]/g, "");
+};
+
+$("auEmail").oninput = function(){
+  this.value = this.value.toLowerCase().replace(/\s/g, "");
+  updRules();
 };
 
 $("auPass").oninput = updRules;
@@ -312,6 +348,7 @@ function submit(){
   var m = $("auMsg");
 
   var u = $("auUser").value.trim().toLowerCase();
+  var e = $("auEmail").value.trim().toLowerCase();
   var p = $("auPass").value;
   var p2 = $("auPass2").value;
 
@@ -322,9 +359,31 @@ function submit(){
     return;
   }
 
-  if(!/^[a-z0-9_]{3,20}$/.test(u)){
-    m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
-    return;
+  if(mode === "login"){
+
+    // aceita email @eclisboa.net ou username (contas antigas sem email)
+    if(u.indexOf("@") >= 0){
+      if(!/^[^@\s]+@eclisboa\.net$/.test(u)){
+        m.textContent = "Usa um email @eclisboa.net.";
+        return;
+      }
+    }else if(!/^[a-z0-9_]{3,20}$/.test(u)){
+      m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
+      return;
+    }
+
+  }else{
+
+    if(!/^[a-z0-9_]{3,20}$/.test(u)){
+      m.textContent = "Username: 3 a 20 caracteres (a-z, 0-9, _).";
+      return;
+    }
+
+    if(!/^[^@\s]+@eclisboa\.net$/.test(e)){
+      m.textContent = "Usa um email @eclisboa.net.";
+      return;
+    }
+
   }
 
   if(p.length < 8 || p.length > 72){
@@ -343,17 +402,18 @@ function submit(){
 
   var job = mode === "login"
     ? sb.rpc("login",{
-        p_username:u,
+        p_ident:u,
         p_password:p
       })
     : sb.rpc("register",{
+        p_email:e,
         p_username:u,
         p_password:p
       }).then(function(r){
         if(r.error)
           return r;
         return sb.rpc("login",{
-          p_username:u,
+          p_ident:e,
           p_password:p
         });
       });
@@ -385,6 +445,69 @@ function submit(){
 }
 
 $("auBtn").onclick = submit;
+
+/* ---------- Google OAuth ---------- */
+
+$("auGoogle").onclick = function(){
+
+  var m = $("auMsg");
+
+  if(!configured || !sb || !sb.auth){
+    m.textContent = "A base de dados ainda não está configurada.";
+    return;
+  }
+
+  m.textContent = "";
+
+  sb.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: location.href.split("#")[0]
+    }
+  }).catch(function(){
+    m.textContent = "Erro ao iniciar sessão com Google.";
+  });
+
+};
+
+/* depois do redirect do Google: troca a sessão Supabase pela nossa
+   (login_google valida email_verified + doménio no servidor) */
+if(!getSession() && sb && sb.auth){
+
+  sb.auth.getSession().then(function(res){
+
+    var as = res && res.data && res.data.session;
+
+    if(!as)
+      return;
+
+    sb.rpc("login_google", {}).then(function(r){
+
+      if(r.error || !r.data || !r.data.token){
+
+        sb.auth.signOut();
+        $("auMsg").textContent =
+          (r.error && r.error.message) ||
+          (r.data && r.data.error) ||
+          "Erro ao entrar com Google.";
+        return;
+
+      }
+
+      saveSession(r.data);
+
+      sb.auth.signOut().then(function(){
+        location.href = next;
+      });
+
+    }).catch(function(){
+      sb.auth.signOut();
+      $("auMsg").textContent = "Erro de rede.";
+    });
+
+  });
+
+}
 
 [$("auUser"),$("auPass"),$("auPass2")].forEach(function(el){
   el.onkeydown = function(e){

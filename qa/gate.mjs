@@ -1467,7 +1467,9 @@ for(const [w,h] of widths){
           expires_at: Math.floor(Date.now() / 1000) + 3600,
           expires_in: 3600,
           user: { id: "u1", email: "novo@eclisboa.net",
-                  email_verified: true, role: "authenticated" }
+                  email_verified: true, role: "authenticated",
+                  app_metadata: { provider: "google" },
+                  user_metadata: { email: "novo@eclisboa.net" } }
         }));
     });
     await browserPage.goto(fileUrl(path.join(BASE, "conta.html")),

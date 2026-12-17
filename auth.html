@@ -302,6 +302,7 @@ $("auBtn").onclick = submit;
 $("auGoogle").onclick = function(){
 
   var m = $("auMsg");
+  var btn = this;
 
   if(!configured || !sb || !sb.auth){
     m.textContent = "A base de dados ainda não está configurada.";
@@ -309,28 +310,54 @@ $("auGoogle").onclick = function(){
   }
 
   m.textContent = "";
+  btn.disabled = true;
 
-  sb.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: location.href.split("#")[0]
-    }
-  }).catch(function(){
-    m.textContent = "Erro ao iniciar sessão com Google.";
+  // limpa qualquer sessão Supabase antiga (ex.: magic link/invite
+  // testado na consola) — depois do OAuth só pode existir a do Google
+  sb.auth.signOut().catch(function(){}).then(function(){
+
+    sb.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: location.href.split("#")[0]
+      }
+    }).catch(function(){
+      btn.disabled = false;
+      m.textContent = "Erro ao iniciar sessão com Google.";
+    });
+
   });
 
 };
 
 /* depois do redirect do Google: troca a sessão Supabase pela nossa
-   (login_google valida email_verified + doménio no servidor) */
+   (login_google valida provider + doménio no servidor) */
 if(!getSession() && sb && sb.auth){
 
   sb.auth.getSession().then(function(res){
 
     var as = res && res.data && res.data.session;
 
-    if(!as)
+    if(!as){
+      // voltou do OAuth mas a troca do código falhou
+      if(/[?&](code|error)=/.test(location.search) ||
+         /error=/.test(location.hash || "")){
+        $("auMsg").textContent =
+          "Não foi possível iniciar sessão com Google. Tenta novamente.";
+      }
       return;
+    }
+
+    // só uma sessão do Google serve (uma antiga não entra)
+    var prov = (as.user && as.user.app_metadata &&
+                as.user.app_metadata.provider) || "";
+
+    if(prov !== "google"){
+      sb.auth.signOut();
+      $("auMsg").textContent =
+        "Sessão Google não encontrada — volta a tentar.";
+      return;
+    }
 
     sb.rpc("login_google", {}).then(function(r){
 

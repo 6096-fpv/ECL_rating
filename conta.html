@@ -776,10 +776,11 @@ $("cOut").onclick = function(){
 };
 
 /* associar email: só via Google — o servidor lê auth.jwt()
-   (email_verified + doménio); nenhum email manual é aceite */
+   (provider + doménio); nenhum email manual é aceite */
 $("cEmailGoogle").onclick = function(){
 
   var m = $("cEmailMsg");
+  var btn = this;
 
   m.textContent = "";
 
@@ -788,13 +789,22 @@ $("cEmailGoogle").onclick = function(){
     return;
   }
 
-  sb.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: location.href.split("#")[0]
-    }
-  }).catch(function(){
-    m.textContent = "Erro ao iniciar sessão com Google.";
+  btn.disabled = true;
+
+  // limpa qualquer sessão Supabase antiga (ex.: magic link/invite
+  // testado na consola) — depois do OAuth só pode existir a do Google
+  sb.auth.signOut().catch(function(){}).then(function(){
+
+    sb.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: location.href.split("#")[0]
+      }
+    }).catch(function(){
+      btn.disabled = false;
+      m.textContent = "Erro ao iniciar sessão com Google.";
+    });
+
   });
 
 };
@@ -806,8 +816,27 @@ if(!sess.email && sb && sb.auth){
 
     var as = res && res.data && res.data.session;
 
-    if(!as)
+    if(!as){
+      // voltou do OAuth mas a troca do código falhou
+      if(/[?&](code|error)=/.test(location.search) ||
+         /error=/.test(location.hash || "")){
+        $("cEmailMsg").textContent =
+          "Não foi possível iniciar sessão com Google. Tenta novamente.";
+      }
       return;
+    }
+
+    // só uma sessão do Google serve — uma antiga (ex.: magic link)
+    // não pode ser usada para associar
+    var prov = (as.user && as.user.app_metadata &&
+                as.user.app_metadata.provider) || "";
+
+    if(prov !== "google"){
+      sb.auth.signOut().catch(function(){});
+      $("cEmailMsg").textContent =
+        "Sessão Google não encontrada — volta a tentar.";
+      return;
+    }
 
     sb.rpc("user_set_email",{ p_token: sess.token }).then(function(r){
 

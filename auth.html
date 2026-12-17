@@ -316,6 +316,12 @@ $("auGoogle").onclick = function(){
   // testado na consola) — depois do OAuth só pode existir a do Google
   sb.auth.signOut().catch(function(){}).then(function(){
 
+    try{
+      localStorage.removeItem(
+        "sb-" + (ECL.SUPABASE_URL.split("//")[1] || "").split(".")[0] +
+        "-auth-token");
+    }catch(e){}
+
     sb.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -348,15 +354,40 @@ if(!getSession() && sb && sb.auth){
       return;
     }
 
-    // só uma sessão do Google serve (uma antiga não entra)
+    // só uma sessão do Google serve (uma antiga não entra);
+    // a mensagem diagnostica qual sessão chegou para depuração
     var prov = (as.user && as.user.app_metadata &&
                 as.user.app_metadata.provider) || "";
 
     if(prov !== "google"){
+
       sb.auth.signOut();
+      try{
+        localStorage.removeItem(
+          "sb-" + (ECL.SUPABASE_URL.split("//")[1] || "").split(".")[0] +
+          "-auth-token");
+      }catch(e){}
+
+      var iat = "?";
+      try{
+        var part = (as.access_token || "").split(".")[1] || "";
+        var bin = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+        var bytes = Uint8Array.from(bin, function(c){
+          return c.charCodeAt(0);
+        });
+        iat = JSON.parse(new TextDecoder().decode(bytes)).iat || "?";
+      }catch(e){}
+
+      var age = iat === "?" ? "?"
+        : (Math.floor(Date.now() / 1000) - Number(iat)) + "s";
+
       $("auMsg").textContent =
-        "Sessão Google não encontrada — volta a tentar.";
+        "Sessão não é do Google [prov=" + (prov || "?") +
+        ", email=" + ((as.user && as.user.email) || "?") +
+        ", age=" + age + "] — tenta outra vez.";
+
       return;
+
     }
 
     sb.rpc("login_google", {}).then(function(r){

@@ -795,6 +795,12 @@ $("cEmailGoogle").onclick = function(){
   // testado na consola) — depois do OAuth só pode existir a do Google
   sb.auth.signOut().catch(function(){}).then(function(){
 
+    try{
+      localStorage.removeItem(
+        "sb-" + (ECL.SUPABASE_URL.split("//")[1] || "").split(".")[0] +
+        "-auth-token");
+    }catch(e){}
+
     sb.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -827,15 +833,40 @@ if(!sess.email && sb && sb.auth){
     }
 
     // só uma sessão do Google serve — uma antiga (ex.: magic link)
-    // não pode ser usada para associar
+    // não pode ser usada para associar; a mensagem diagnostica qual
+    // sessão chegou (prov/email/idade do token) para depuração
     var prov = (as.user && as.user.app_metadata &&
                 as.user.app_metadata.provider) || "";
 
     if(prov !== "google"){
+
       sb.auth.signOut().catch(function(){});
+      try{
+        localStorage.removeItem(
+          "sb-" + (ECL.SUPABASE_URL.split("//")[1] || "").split(".")[0] +
+          "-auth-token");
+      }catch(e){}
+
+      var iat = "?";
+      try{
+        var part = (as.access_token || "").split(".")[1] || "";
+        var bin = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+        var bytes = Uint8Array.from(bin, function(c){
+          return c.charCodeAt(0);
+        });
+        iat = JSON.parse(new TextDecoder().decode(bytes)).iat || "?";
+      }catch(e){}
+
+      var age = iat === "?" ? "?"
+        : (Math.floor(Date.now() / 1000) - Number(iat)) + "s";
+
       $("cEmailMsg").textContent =
-        "Sessão Google não encontrada — volta a tentar.";
+        "Sessão não é do Google [prov=" + (prov || "?") +
+        ", email=" + ((as.user && as.user.email) || "?") +
+        ", age=" + age + "] — tenta outra vez.";
+
       return;
+
     }
 
     sb.rpc("user_set_email",{ p_token: sess.token }).then(function(r){

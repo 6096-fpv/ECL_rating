@@ -354,12 +354,17 @@ if(!getSession() && sb && sb.auth){
       return;
     }
 
-    // só uma sessão do Google serve (uma antiga não entra);
-    // a mensagem diagnostica qual sessão chegou para depuração
+    // aceitamos conta Google OU conta de email com caixa confirmada
+    // (provider é o do criador da conta; link Google→email mantém
+    // provider=email); a mensagem diagnostica a sessão para depuração
     var prov = (as.user && as.user.app_metadata &&
                 as.user.app_metadata.provider) || "";
+    var vfy = (as.user && as.user.email_verified === true) ||
+      (as.user && as.user.user_metadata &&
+       as.user.user_metadata.email_verified === true);
+    var okProv = prov === "google" || (prov === "email" && vfy);
 
-    if(prov !== "google"){
+    if(!okProv){
 
       sb.auth.signOut();
       try{

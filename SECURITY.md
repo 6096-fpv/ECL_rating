@@ -52,15 +52,19 @@ Last audit: 2026-10-21 (static client + Supabase backend).
   password path remains solely for pre-existing accounts, which bind
   their address through Google with the same claims check.
 - `login_google()` / `user_set_email`: read Supabase Auth claims via
-  `auth.jwt()` — require `app_metadata.provider = 'google'` (a plain
-  `/auth/v1/signup` token is rejected), a non-empty `email` claim (top
-  level or `user_metadata`) **and** the `@eclisboa.net` domain.
-  `email_verified` is deliberately **not** required: GoTrue maps it
-  inconsistently for Google Workspace accounts (observed in production
-  — a Workspace address failed the check while a Gmail address passed),
-  and it adds nothing here: Google only issues `@eclisboa.net`
-  addresses inside the school's Workspace (consumer accounts are
-  `@gmail.com` only), so provider + domain already prove membership.
+  `auth.jwt()` — require a non-empty `email` claim (top level or
+  `user_metadata`), the `@eclisboa.net` domain, and **either**
+  `app_metadata.provider = 'google'` **or** (`provider = 'email'` and
+  `email_verified = true`, top level or `user_metadata`). The email
+  branch exists because `app_metadata.provider` reflects the
+  **account-creation** provider: a user who signed up by email and
+  later logged in with Google keeps `provider=email` (GoTrue identity
+  linking) — as observed in production. The branch is safe only while
+  Supabase **Confirm email stays ON** (`mailer_autoconfirm: false`,
+  verified by probing `/auth/v1/settings`): with it, `email_verified`
+  can only be obtained by the mailbox owner; if it is ever turned off,
+  `/auth/v1/signup` could mint verified sessions for arbitrary
+  addresses and this branch must be removed.
   `login_google` upserts the
   account (username derived from the local part, sanitised to
   `[a-z0-9_]`, uniquified) and returns a normal custom session. The

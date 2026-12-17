@@ -390,22 +390,26 @@ const gClaims = (email) => ({
   user_metadata: { email, email_verified: true }
 });
 
-// user_set_email: prova de posse só via Google (auth.jwt claims)
+// user_set_email: prova de posse via sessão Supabase (auth.jwt)
 await expectErr("user_set_email needs Google claims",
   () => rpc("user_set_email", lLg.token),
   /não confirmado/);
-await expectErr("user_set_email rejects non-google provider",
-  () => withClaims({ email: "legacy@eclisboa.net", email_verified: true,
-    app_metadata: { provider: "email" } },
+await expectErr("user_set_email rejects unconfirmed email provider",
+  () => withClaims({ app_metadata: { provider: "email" },
+    user_metadata: { email: "legacy@eclisboa.net", email_verified: false } },
     () => rpc("user_set_email", lLg.token)),
   /não confirmado/);
 await expectErr("user_set_email rejects foreign domain",
   () => withClaims(gClaims("x@gmail.com"),
     () => rpc("user_set_email", lLg.token)),
   /@eclisboa\.net/);
-const se = await withClaims(gClaims("legacy@eclisboa.net"),
+// caso de produção: conta criada por email + caixa confirmada,
+// depois ligada ao Google (provider mantém-se "email")
+const se = await withClaims(
+  { app_metadata: { provider: "email" },
+    user_metadata: { email: "legacy@eclisboa.net", email_verified: true } },
   () => rpc("user_set_email", lLg.token));
-check("user_set_email binds (google claims)",
+check("user_set_email binds (confirmed email provider)",
   se.ok === true && se.email === "legacy@eclisboa.net", JSON.stringify(se));
 await expectErr("user_set_email rejects duplicate",
   () => withClaims(gClaims("alice@eclisboa.net"),
@@ -431,9 +435,9 @@ await expectErr("login_google wrong domain",
 await expectErr("login_google missing claims",
   () => withClaims({}, () => rpc("login_google")),
   /não confirmado/);
-await expectErr("login_google rejects non-google provider",
-  () => withClaims({ email: "goog@eclisboa.net", email_verified: true,
-    app_metadata: { provider: "email" } },
+await expectErr("login_google rejects unconfirmed email provider",
+  () => withClaims({ app_metadata: { provider: "email" },
+    user_metadata: { email: "goog@eclisboa.net", email_verified: false } },
     () => rpc("login_google")),
   /não confirmado/);
 
@@ -449,6 +453,16 @@ const gOk2 = await withClaims(gClaims("goog@eclisboa.net"),
 check("login_google idempotent (same account)",
   gOk2.id === gOk.id && !!gOk2.token,
   JSON.stringify({ a: gOk.id, b: gOk2.id }));
+
+// caso de produção: mesma conta, mas com provider "email" (criada por
+// email e ligada ao Google) — login tem de continuar a funcionar
+const gEmail = await withClaims(
+  { app_metadata: { provider: "email" },
+    user_metadata: { email: "goog@eclisboa.net", email_verified: true } },
+  () => rpc("login_google"));
+check("login_google accepts confirmed linked email account",
+  gEmail.id === gOk.id && !!gEmail.token,
+  JSON.stringify({ same: gEmail.id === gOk.id, token: !!gEmail.token }));
 
 // google user pode logo usar o site (tem email)
 const gPost = await rpc("forum_create", gOk.token, "Topico goog", "ola a todos");

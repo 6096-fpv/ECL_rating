@@ -792,6 +792,32 @@ dialog.ecl-dialog::backdrop{
   gap:8px;
 }
 
+/* option picker (askPick): botões em lista */
+.ecl-pick{
+  display:grid;
+  gap:8px;
+  margin:0 0 14px;
+}
+
+.ecl-pick button{
+  width:100%;
+  padding:10px 14px;
+  text-align:left;
+  background:var(--card);
+  color:var(--tx);
+  border:1px solid var(--bd);
+  box-shadow:none;
+}
+
+.ecl-pick button:hover{
+  background:var(--ac-soft);
+  color:var(--ac);
+  border-color:var(--ac);
+  opacity:1;
+  transform:none;
+  box-shadow:none;
+}
+
 /* ── P3: a11y + theme + micro-states ─────── */
 
 /* skip link — off-screen until keyboard-focused */

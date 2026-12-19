@@ -2982,9 +2982,61 @@ if(THEME === "light"){
   const adminUrl = browserPage.url();
   log("admin not redirected", adminUrl.includes("admin.html"), adminUrl);
 
+  // owner/admin session (sem flag) atravessa o encerramento
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session",
+    JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "owner", id: "u1",
+      email: "gate@eclisboa.net"
+    })));
+  await browserPage.goto(fileUrl(path.join(BASE, "index.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const ownerUrl = browserPage.url();
+  log("owner session bypasses closure",
+    ownerUrl.includes("index.html"), ownerUrl);
+
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session",
+    JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "admin", id: "u1",
+      email: "gate@eclisboa.net"
+    })));
+  await browserPage.goto(fileUrl(path.join(BASE, "forum.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const adminSessUrl = browserPage.url();
+  log("admin session bypasses closure",
+    adminSessUrl.includes("forum.html"), adminSessUrl);
+
+  // utilizador comum (sem flag) continua bloqueado
+  await browserPage.evaluate(() => localStorage.setItem("ecl-session",
+    JSON.stringify({
+      token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
+      username: "gate", role: "user", id: "u1",
+      email: "gate@eclisboa.net"
+    })));
+  await browserPage.goto(fileUrl(path.join(BASE, "index.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const userUrl = browserPage.url();
+  log("user session still blocked",
+    userUrl.includes("fechado.html"), userUrl);
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-session"));
+
+  // auth.html sem redirecionamento (login acessível com sessão expirada)
+  await browserPage.goto(fileUrl(path.join(BASE, "auth.html")),
+    { waitUntil: "networkidle2", timeout: 60000 });
+  await new Promise(r => setTimeout(r, 800));
+  const authUrl = browserPage.url();
+  log("auth reachable while closed", authUrl.includes("auth.html"), authUrl);
+
   // restore the QA flag for anything that runs after this block
   await browserPage.evaluate(() => localStorage.setItem("ecl-open", "1"));
-  log("closure no page errors", errs.length === 0, errs.join("; "));
+  // sessões stub disparam news_count na API real → 400 é ruído de rede,
+  // não erro de página
+  const realErrs = errs.filter(e => !/Failed to load resource/.test(e));
+  log("closure no page errors", realErrs.length === 0, errs.join("; "));
 }
 
 await browser.close();

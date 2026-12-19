@@ -306,7 +306,7 @@ for(const [w,h] of widths){
   const fPosts = [
     { id: 1, parent_id: null, title: "Dúvida sobre horários", content: "Conteúdo do tópico",
       author_name: "Ana", user_id: "u2", teacher_id: 1, branch_id: null,
-      pinned: false, score: 0, created_at: "2026-10-12T10:00:00Z" },
+      pinned: false, score: 5, created_at: "2026-10-12T10:00:00Z" },
     { id: 2, parent_id: null, title: "Regras da comunidade", content: "Lê antes de publicar",
       author_name: "gate", user_id: "u1", teacher_id: null, branch_id: null,
       pinned: true, score: 0, created_at: "2026-10-10T09:00:00Z" },
@@ -318,7 +318,10 @@ for(const [w,h] of widths){
       created_at: "2026-10-12T11:00:00Z" },
     { id: 5, parent_id: 4, content: "Resposta aninhada",
       author_name: "Carlos", user_id: null, branch_id: null,
-      created_at: "2026-10-12T12:00:00Z" }
+      created_at: "2026-10-12T12:00:00Z" },
+    { id: 6, parent_id: null, title: "Tópico novo", content: "Texto novo para o feed",
+      author_name: "Ana", user_id: "u2", teacher_id: null, branch_id: null,
+      pinned: false, score: 0, created_at: "2026-10-14T09:00:00Z" }
   ];
   const fProfiles = [
     { id: "u1", username: "gate", role: "owner" },
@@ -330,6 +333,12 @@ for(const [w,h] of widths){
     username: "gate", role: "owner", id: "u1", email: "gate@eclisboa.net",
     created_at: "2026-01-01T00:00:00Z"
   };
+  const voteHits = [];
+  const voteState = {};
+  fPosts.forEach(function(p){
+    voteState[String(p.id)] = { mine: 0, score: p.score || 0 };
+  });
+  const reportHits = [];
   const onReq = req => {
     const u = req.url();
     const json = body => req.respond({ status: 200, headers: CORS, contentType: "application/json", body });
@@ -344,6 +353,32 @@ for(const [w,h] of widths){
       if(fn === "session_info" || fn === "login") return json(JSON.stringify(fSession));
       if(fn === "forum_feed") return json(JSON.stringify({ branches: fBranches, posts: fPosts }));
       if(fn === "news_count") return json(JSON.stringify({ count: 2 }));
+      if(fn === "my_votes") return json(JSON.stringify({}));
+      if(fn === "forum_vote"){
+        let b = {};
+        try{ b = JSON.parse(req.postData() || "{}"); }catch(e){}
+        voteHits.push(b);
+        const pid = String(b.p_id);
+        const st = voteState[pid] || { mine: 0, score: 0 };
+        let mine = b.p_value;
+        let score;
+        if(st.mine === 0){
+          score = st.score + b.p_value;
+        }else if(st.mine === b.p_value){
+          score = st.score - b.p_value;
+          mine = 0;
+        }else{
+          score = st.score + 2 * b.p_value;
+        }
+        voteState[pid] = { mine, score };
+        return json(JSON.stringify({ score, mine }));
+      }
+      if(fn === "report_create"){
+        let b = {};
+        try{ b = JSON.parse(req.postData() || "{}"); }catch(e){}
+        reportHits.push(b);
+        return json(JSON.stringify({ ok: true }));
+      }
       if(fn === "post_edit"){
         let body = {};
         try{ body = JSON.parse(req.postData() || "{}"); }catch(e){}
@@ -370,31 +405,31 @@ for(const [w,h] of widths){
     const vList = document.getElementById("vList");
     const vThread = document.getElementById("vThread");
     return {
-      homeRows: document.querySelectorAll("#homeRows tr").length,
-      recentRows: document.querySelectorAll("#recentRows tr").length,
-      recentPin: !!document.querySelector("#recentRows .pinchip"),
+      feedCards: document.querySelectorAll("#feedRows .postcard").length,
+      feedPin: !!document.querySelector("#feedRows .pinchip"),
+      feedVotes: document.querySelectorAll("#feedRows .vote").length,
+      commRows: document.querySelectorAll("#commList .commrow").length,
+      commText: (document.getElementById("commList") || {}).textContent || "",
       homeVisible: vHome && !vHome.classList.contains("hide"),
       listHidden: vList ? vList.classList.contains("hide") : false,
       threadHidden: vThread ? vThread.classList.contains("hide") : false,
-      homeHeaders: Array.from(document.querySelectorAll("#vHome .ftbl th")).map(t => t.textContent.trim()),
       ntCardHidden: document.getElementById("ntCard").classList.contains("hide"),
       ntOpenHidden: document.getElementById("ntOpen").classList.contains("hide"),
       ntAnonShown: !document.getElementById("ntAnon").classList.contains("hide"),
       emoji: /💬/.test(document.body.textContent || ""),
-      counts: document.querySelectorAll("#homeRows .num").length >= 2,
       truncHidden: document.getElementById("truncWarn") ?
         document.getElementById("truncWarn").classList.contains("hide") : false,
       noCreate: !document.getElementById("createWrap")
     };
   });
-  log("forum home table",
-    r.homeRows >= 2 && r.recentRows >= 1 && r.recentPin && r.homeVisible &&
-      r.listHidden && r.threadHidden && r.truncHidden && r.noCreate &&
-      r.homeHeaders.join("|") === "Comunidade|Tópicos|Mensagens|Última atividade",
+  log("forum home feed + sidebar",
+    r.feedCards >= 2 && r.feedPin && r.feedVotes >= 2 && r.commRows >= 2 &&
+      r.homeVisible && r.listHidden && r.threadHidden && r.truncHidden &&
+      r.noCreate && /tópico/.test(r.commText),
     JSON.stringify(r));
   log("forum composer gated (anon)", r.ntCardHidden && r.ntOpenHidden && r.ntAnonShown,
     JSON.stringify({ ntCardHidden: r.ntCardHidden, ntOpenHidden: r.ntOpenHidden, ntAnonShown: r.ntAnonShown }));
-  log("forum counts (no emoji)", !r.emoji && r.counts, JSON.stringify({ emoji: r.emoji, counts: r.counts }));
+  log("forum no emoji", !r.emoji, String(r.emoji));
 
   // M8: author tag chips from stubbed user_tags
   const ftag = await browserPage.evaluate(() => ({
@@ -408,7 +443,7 @@ for(const [w,h] of widths){
   const news = await browserPage.evaluate(() => {
     const dot = document.querySelector('nav a[href="forum.html"] .navdot');
     return {
-      newdots: document.querySelectorAll("#recentRows .newdot").length,
+      newdots: document.querySelectorAll("#feedRows .newdot").length,
       badge: dot ? dot.textContent.trim() : null,
       badgeHidden: dot ? dot.classList.contains("hide") : true
     };
@@ -476,31 +511,76 @@ for(const [w,h] of widths){
   log("forum global search clears",
     gs5.homeVisible && gs5.resultsHidden, JSON.stringify(gs5));
 
-  // navigation: home → community list
-  await browserPage.click('#homeRows a.tlink');
+  // navigation: sidebar comunidade → lista
+  await browserPage.click('#commList a.tlink');
   await new Promise(r2 => setTimeout(r2, 350));
   const nav = await browserPage.evaluate(() => ({
     hash: location.hash,
     listVisible: !document.getElementById("vList").classList.contains("hide"),
     homeHidden: document.getElementById("vHome").classList.contains("hide"),
-    rows: document.querySelectorAll("#listRows tr").length,
+    rows: document.querySelectorAll("#listRows .postcard").length,
     title: (document.getElementById("lTitle")||{}).textContent || "",
     counts: (document.getElementById("lCounts")||{}).textContent || ""
   }));
   log("forum navigation home to list",
     nav.hash === "#comunidade-0" && nav.listVisible && nav.homeHidden &&
-      nav.rows === 2 && nav.title === "Geral" && /tópicos/.test(nav.counts),
+      nav.rows === 3 && nav.title === "Geral" && /tópicos/.test(nav.counts),
     JSON.stringify(nav));
 
-  // thread list columns + pinned chip
-  const lst = await browserPage.evaluate(() => ({
-    heads: Array.from(document.querySelectorAll("#listSheet th")).map(t => t.textContent.trim()),
-    pin: !!document.querySelector("#listRows .pinchip"),
-    firstIsPinned: !!document.querySelector("#listRows tr:first-child .pinchip")
-  }));
-  log("forum thread list columns",
-    lst.heads.join("|") === "Tópico|Autor|Respostas|Última atividade" && lst.pin && lst.firstIsPinned,
+  // cartões + ordenação Reddit (Atividade / Novos / Top)
+  const lst = await browserPage.evaluate(() => {
+    const firstNonPin = () => {
+      const card = Array.from(document.querySelectorAll("#listRows .postcard"))
+        .find(c => !c.querySelector(".pinchip"));
+      const a = card ? card.querySelector(".tlink") : null;
+      return a ? a.textContent : "";
+    };
+    const on = () => {
+      const b = document.querySelector('#listSort [data-sort].on');
+      return b ? b.getAttribute("data-sort") : "";
+    };
+    return {
+      cards: document.querySelectorAll("#listRows .postcard").length,
+      votes: document.querySelectorAll("#listRows .vote").length,
+      pin: !!document.querySelector("#listRows .pinchip"),
+      firstIsPinned: !!document.querySelector("#listRows .postcard:first-child .pinchip"),
+      on: on(),
+      firstNonPin: firstNonPin(),
+      sorts: Array.from(document.querySelectorAll("#listSort [data-sort]"))
+        .map(b => b.getAttribute("data-sort")).join(",")
+    };
+  });
+  log("forum list cards + default sort",
+    lst.cards === 3 && lst.votes === 3 && lst.pin && lst.firstIsPinned &&
+      lst.on === "atividade" && lst.sorts === "atividade,novos,top" &&
+      lst.firstNonPin === "Tópico novo",
     JSON.stringify(lst));
+
+  await browserPage.click('#listSort [data-sort="top"]');
+  await new Promise(r2 => setTimeout(r2, 250));
+  const topState = await browserPage.evaluate(() => {
+    const card = Array.from(document.querySelectorAll("#listRows .postcard"))
+      .find(c => !c.querySelector(".pinchip"));
+    const a = card ? card.querySelector(".tlink") : null;
+    const on = document.querySelector('#listSort [data-sort].on');
+    return { on: on ? on.getAttribute("data-sort") : "", first: a ? a.textContent : "" };
+  });
+  log("forum sort top by score",
+    topState.on === "top" && topState.first === "Dúvida sobre horários",
+    JSON.stringify(topState));
+
+  await browserPage.click('#listSort [data-sort="novos"]');
+  await new Promise(r2 => setTimeout(r2, 250));
+  const novState = await browserPage.evaluate(() => {
+    const card = Array.from(document.querySelectorAll("#listRows .postcard"))
+      .find(c => !c.querySelector(".pinchip"));
+    const a = card ? card.querySelector(".tlink") : null;
+    const on = document.querySelector('#listSort [data-sort].on');
+    return { on: on ? on.getAttribute("data-sort") : "", first: a ? a.textContent : "" };
+  });
+  log("forum sort novos by date",
+    novState.on === "novos" && novState.first === "Tópico novo",
+    JSON.stringify(novState));
 
   // part of the topic text shown under each title
   const exq = await browserPage.evaluate(() =>
@@ -526,29 +606,40 @@ for(const [w,h] of widths){
     th.threadVisible && th.op && th.anonCta && !th.textarea && th.back.indexOf("Geral") >= 0 && th.cmts >= 2,
     JSON.stringify(th));
 
-  // flat thread: reply reference line + country flag next to the name
+  // Reddit-style: comentário aninhado dentro do pai + votos + denúncia
   const fl = await browserPage.evaluate(() => {
-    const ref = document.querySelector("#threadMount .ref");
     const flag = document.querySelector("#threadMount .op .flag");
     return {
-      ref: ref ? ref.textContent.trim() : "",
+      nested: !!document.querySelector(
+        '#threadMount [data-post="4"] .kids [data-post="5"]'),
+      kidsLine: !!document.querySelector('#threadMount [data-post="4"] .kids'),
+      opVote: !!document.querySelector("#threadMount .op .vote"),
+      cmtVote: !!document.querySelector("#threadMount .cmt .vote"),
+      opScore: ((document.querySelector("#threadMount .op .vnum") || {}).textContent || ""),
+      opReport: !!document.querySelector('#threadMount .op [data-report="post:1"]'),
       flagSrc: flag ? flag.getAttribute("src") : "",
       flagAlt: flag ? flag.getAttribute("alt") : ""
     };
   });
-  log("forum thread reply ref", fl.ref.indexOf("→ responder a") >= 0 && /ana/.test(fl.ref), JSON.stringify(fl));
+  log("forum thread nested tree + votes + report",
+    fl.nested && fl.kidsLine && fl.opVote && fl.cmtVote &&
+      fl.opScore === "5" && fl.opReport,
+    JSON.stringify(fl));
   log("forum flag next to name",
     /flagcdn\.com\/20x15\/pt\.png/.test(fl.flagSrc) && fl.flagAlt === "PT",
-    JSON.stringify(fl));
+    JSON.stringify({ flagSrc: fl.flagSrc, flagAlt: fl.flagAlt }));
 
-  // mobile: communities table in flow, legacy rail gone
+  // mobile: sidebar comunidades em fluxo, sem tabelas antigas
   await open(browserPage, "forum.html", 390, 844);
   const m = await browserPage.evaluate(() => ({
     sideGone: !document.getElementById("side"),
-    rows: document.querySelectorAll("#homeRows tr").length,
+    commRows: document.querySelectorAll("#commList .commrow").length,
+    feedCards: document.querySelectorAll("#feedRows .postcard").length,
     homeVis: !document.getElementById("vHome").classList.contains("hide")
   }));
-  log("forum mobile home table", m.sideGone && m.rows >= 2 && m.homeVis, JSON.stringify(m));
+  log("forum mobile home feed",
+    m.sideGone && m.commRows >= 2 && m.feedCards >= 2 && m.homeVis,
+    JSON.stringify(m));
 
   // logged-in pass: composer button + create form hidden for plain users
   await browserPage.evaluate(() => localStorage.setItem("ecl-session", JSON.stringify({
@@ -627,6 +718,69 @@ for(const [w,h] of widths){
   log("forum owner pin controls",
     ow.threadVisible && ow.pin === "fixar" && ow.del, JSON.stringify(ow));
 
+  // votos no OP (Reddit-style): UI, payload, score
+  const v0 = await browserPage.evaluate(() => ({
+    num: ((document.querySelector("#threadMount .op .vnum") || {}).textContent || ""),
+    up: !!document.querySelector("#threadMount .op .votebtn.up"),
+    down: !!document.querySelector("#threadMount .op .votebtn.down")
+  }));
+  log("forum vote UI on OP",
+    v0.up && v0.down && v0.num === "5", JSON.stringify(v0));
+
+  await browserPage.click("#threadMount .op .votebtn.up");
+  await new Promise(r2 => setTimeout(r2, 400));
+  const v1 = await browserPage.evaluate(() => ({
+    num: ((document.querySelector("#threadMount .op .vnum") || {}).textContent || ""),
+    on: document.querySelector("#threadMount .op .votebtn.up").classList.contains("on")
+  }));
+  const vote1 = voteHits[voteHits.length - 1];
+  log("forum vote up payload + score",
+    vote1 && vote1.p_id === 1 && vote1.p_value === 1 &&
+      vote1.p_token === "gate-fake" && v1.num === "6" && v1.on,
+    JSON.stringify({ vote1, v1 }));
+
+  // clique repetido → anula o voto
+  await browserPage.click("#threadMount .op .votebtn.up");
+  await new Promise(r2 => setTimeout(r2, 400));
+  const v2 = await browserPage.evaluate(() => ({
+    num: ((document.querySelector("#threadMount .op .vnum") || {}).textContent || ""),
+    on: document.querySelector("#threadMount .op .votebtn.up").classList.contains("on")
+  }));
+  log("forum vote toggle off", v2.num === "5" && !v2.on, JSON.stringify(v2));
+
+  // downvote
+  await browserPage.click("#threadMount .op .votebtn.down");
+  await new Promise(r2 => setTimeout(r2, 400));
+  const v3 = await browserPage.evaluate(() => ({
+    num: ((document.querySelector("#threadMount .op .vnum") || {}).textContent || ""),
+    on: document.querySelector("#threadMount .op .votebtn.down").classList.contains("on")
+  }));
+  const vote3 = voteHits[voteHits.length - 1];
+  log("forum vote down",
+    vote3 && vote3.p_value === -1 && v3.num === "4" && v3.on,
+    JSON.stringify({ vote3, v3 }));
+
+  // denúncia em tópico alheio → askPick; cancelar não envia nada
+  const repN = reportHits.length;
+  await browserPage.click('#threadMount .op [data-report="post:1"]');
+  await new Promise(r2 => setTimeout(r2, 300));
+  const pk = await browserPage.evaluate(() => ({
+    open: !!document.querySelector("dialog.ecl-dialog .ecl-pick"),
+    opts: Array.from(
+      document.querySelectorAll("dialog.ecl-dialog .ecl-pick button"))
+      .map(b => b.textContent)
+  }));
+  log("forum report askPick",
+    pk.open && pk.opts.length === 4 && pk.opts[0] === "Spam",
+    JSON.stringify(pk));
+  await browserPage.click("dialog.ecl-dialog .ecl-actions .logout");
+  await new Promise(r2 => setTimeout(r2, 250));
+  const repAfter = await browserPage.evaluate(() =>
+    !!document.querySelector("dialog.ecl-dialog"));
+  log("forum report cancel sends nothing",
+    !repAfter && reportHits.length === repN,
+    JSON.stringify({ dlg: repAfter, hits: reportHits.length, repN }));
+
   // M2: edit is author-only — the owner did not write topic 1 (u2 did)
   const noEd = await browserPage.evaluate(() => ({
     opEdit: !!document.querySelector("#threadMount .op [data-edit]"),
@@ -640,9 +794,11 @@ for(const [w,h] of widths){
   await new Promise(r2 => setTimeout(r2, 400));
   const own = await browserPage.evaluate(() => ({
     edit: !!document.querySelector("#threadMount .op [data-edit]"),
-    del: !!document.querySelector("#threadMount [data-del]")
+    del: !!document.querySelector("#threadMount [data-del]"),
+    noReport: !document.querySelector("#threadMount .op [data-report]")
   }));
-  log("forum edit button on own topic", own.edit && own.del, JSON.stringify(own));
+  log("forum edit button on own topic",
+    own.edit && own.del && own.noReport, JSON.stringify(own));
 
   await browserPage.click("#threadMount .op [data-edit]");
   await new Promise(r2 => setTimeout(r2, 300));
@@ -682,10 +838,10 @@ for(const [w,h] of widths){
     noCreateWrap: !document.getElementById("createWrap"),
     noScForm: !document.getElementById("scForm"),
     noScRestrict: !document.getElementById("scRestrict"),
-    homeRows: document.querySelectorAll("#homeRows tr").length
+    commRows: document.querySelectorAll("#commList .commrow").length
   }));
   log("forum create form moved to admin",
-    moved.noCreateWrap && moved.noScForm && moved.noScRestrict && moved.homeRows >= 2,
+    moved.noCreateWrap && moved.noScForm && moved.noScRestrict && moved.commRows >= 2,
     JSON.stringify(moved));
   await browserPage.screenshot({ path: path.join(OUT, "forum-home-" + THEME + ".png"), fullPage: false });
 

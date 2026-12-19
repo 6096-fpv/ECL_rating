@@ -606,6 +606,27 @@ const repPriv = await db.query(
 check("anon cannot read reports", repPriv.rows[0].ok === false,
   JSON.stringify(repPriv.rows[0]));
 
+// ---------- votos do fórum (Reddit-style) ----------
+
+const v1r = await rpc("forum_vote", lb.token, t1.id, 1);
+check("forum_vote up",
+  v1r.score === 1 && v1r.mine === 1, JSON.stringify(v1r));
+const v1b = await rpc("forum_vote", lb.token, t1.id, 1);
+check("forum_vote toggle off",
+  v1b.score === 0 && v1b.mine === 0, JSON.stringify(v1b));
+const v1d = await rpc("forum_vote", lb.token, t1.id, -1);
+check("forum_vote down",
+  v1d.score === -1 && v1d.mine === -1, JSON.stringify(v1d));
+const myv = await rpc("my_votes", lb.token);
+check("my_votes returns map",
+  myv && Number(myv[String(t1.id)]) === -1, JSON.stringify(myv));
+await expectErr("forum_vote blocked without email",
+  () => rpc("forum_vote", lNo.token, t1.id, 1),
+  /Associa um email/);
+await expectErr("forum_vote needs session",
+  () => rpc("forum_vote", "token-invalido", t1.id, 1),
+  /Sess.o inv/);
+
 await db.end();
 await ep.stop();
 

@@ -304,6 +304,180 @@ position:static;
 margin-bottom:6px;
 }
 
+/* ── Reddit-style: votos, cartões, árvore ── */
+
+.vote{
+display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:2px;
+  flex:none;
+}
+
+.votebtn{
+background:none;
+  border:0;
+  padding:0 4px;
+  font-size:14px;
+  line-height:1.1;
+  color:var(--mut);
+  cursor:pointer;
+  border-radius:var(--r-chip);
+}
+
+.votebtn:hover{
+background:var(--ac-soft);
+  color:var(--ac);
+}
+
+.votebtn.on.up{
+color:var(--ac);
+  font-weight:700;
+}
+
+.votebtn.on.down{
+color:var(--danger);
+  font-weight:700;
+}
+
+.vnum{
+font-size:13px;
+  font-weight:700;
+  color:var(--mut);
+  font-variant-numeric:tabular-nums;
+}
+
+.vnum.pos{
+color:var(--ac);
+}
+
+.vnum.neg{
+color:var(--danger);
+}
+
+.vote-lg .votebtn{
+font-size:18px;
+}
+
+.vote-lg .vnum{
+font-size:15px;
+}
+
+/* cartões de tópico (feed + lista) */
+.postcard{
+display:flex;
+  gap:10px;
+  background:var(--card);
+  border:1px solid var(--bd);
+  border-radius:var(--r-sheet);
+  padding:12px 14px;
+  margin-top:10px;
+  cursor:pointer;
+  transition:border-color .12s ease, box-shadow .12s ease;
+}
+
+.postcard:hover{
+border-color:var(--ac);
+  opacity:1;
+}
+
+.pcbody{
+flex:1;
+  min-width:0;
+}
+
+.pcbody .tlink{
+font-size:15.5px;
+}
+
+.pcmeta-top{
+display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+
+.pcfoot{
+margin-top:6px;
+}
+
+/* home: feed + comunidades */
+.fhome{
+display:grid;
+  grid-template-columns:1fr 280px;
+  gap:18px;
+  align-items:start;
+}
+
+.fside .commrow{
+background:var(--card);
+  border:1px solid var(--bd);
+  border-radius:var(--r-sheet);
+  padding:10px 12px;
+  margin-top:8px;
+  cursor:pointer;
+}
+
+.fside .commrow:hover{
+border-color:var(--ac);
+}
+
+.fside .commrow .tlink{
+font-size:14.5px;
+}
+
+.fside .fsub{
+display:block;
+  margin-top:2px;
+}
+
+@media (max-width:820px){
+  .fhome{
+    grid-template-columns:1fr;
+  }
+}
+
+/* thread: vote no OP + árvore de comentários */
+.op{
+display:flex;
+  gap:12px;
+  align-items:flex-start;
+}
+
+.op .opmain{
+flex:1;
+  min-width:0;
+}
+
+.cmt{
+display:flex;
+  gap:8px;
+  align-items:flex-start;
+}
+
+.cmt .cmain{
+flex:1;
+  min-width:0;
+}
+
+.kids{
+margin:8px 0 2px;
+  margin-left:14px;
+  padding-left:12px;
+  border-left:2px solid var(--bd);
+}
+
+@media (max-width:640px){
+  .kids{
+    margin-left:6px;
+    padding-left:8px;
+  }
+}
+
+.cmt.hl{
+animation:eclPostHl 1.7s ease;
+}
+
 @media (max-width:640px){
   .hide-xs{
   display:none!important;
@@ -432,33 +606,21 @@ margin-bottom:6px;
     </div>
 
     <div id="gHome">
-    <h2>Comunidades</h2>
 
-    <div class="sheet">
-      <table class="ftbl">
-        <thead>
-          <tr>
-            <th>Comunidade</th>
-            <th class="num">Tópicos</th>
-            <th class="num col-msgs">Mensagens</th>
-            <th>Última atividade</th>
-          </tr>
-        </thead>
-        <tbody id="homeRows">
-        </tbody>
-      </table>
-    </div>
+      <div class="fhome">
 
-    <h2 style="margin-top:22px">Atividade recente</h2>
+        <div class="ffeed">
+          <h2>Atividade recente</h2>
+          <div id="feedState"></div>
+          <div id="feedRows"></div>
+        </div>
 
-    <div id="recentState"></div>
+        <aside class="fside" aria-label="Comunidades">
+          <h2>Comunidades</h2>
+          <div id="commList"></div>
+        </aside>
 
-    <div class="sheet" id="recentSheet">
-      <table class="ftbl">
-        <tbody id="recentRows">
-        </tbody>
-      </table>
-    </div>
+      </div>
 
     </div><!-- /gHome -->
 
@@ -479,24 +641,19 @@ margin-bottom:6px;
         aria-label="Pesquisar publicações"
         autocomplete="off"
       >
+      <div class="seg" id="listSort" role="group" aria-label="Ordenar tópicos">
+        <button type="button" class="sortbtn on" data-sort="atividade"
+          aria-pressed="true">Atividade</button>
+        <button type="button" class="sortbtn" data-sort="novos"
+          aria-pressed="false">Novos</button>
+        <button type="button" class="sortbtn" data-sort="top"
+          aria-pressed="false">Top</button>
+      </div>
     </div>
 
     <div id="listState"></div>
 
-    <div class="sheet" id="listSheet">
-      <table class="ftbl">
-        <thead>
-          <tr>
-            <th>Tópico</th>
-            <th class="hide-xs">Autor</th>
-            <th class="num">Respostas</th>
-            <th>Última atividade</th>
-          </tr>
-        </thead>
-        <tbody id="listRows">
-        </tbody>
-      </table>
-    </div>
+    <div id="listRows"></div>
 
   </section>
 
@@ -534,6 +691,9 @@ var loaded = false;
 var branches = [];
 var composerOpen = false;
 var editId = null;
+var listSort = "atividade";
+var myVotes = {};
+var collapsed = {};
 /* frozen at load: forum stamps the baseline right away (badge), but the
    dots must keep using the pre-visit value even after async renders */
 var seenAt = ECL.getSeen();
@@ -1086,6 +1246,154 @@ function renderGlobal(){
 
 }
 
+/* ── votos (Reddit-style) ── */
+
+function voteHtml(p, size){
+
+  var mine = myVotes[String(p.id)] || 0;
+  var sc = Number(p.score) || 0;
+
+  return '<div class="vote' + (size === "lg" ? " vote-lg" : "") +
+      '" data-votebox="' + p.id + '">' +
+      '<button type="button" class="votebtn up' + (mine === 1 ? " on" : "") +
+        '" data-vote="' + p.id + '" data-v="1" ' +
+        'aria-label="Voto positivo">▲</button>' +
+      '<span class="vnum' + (sc > 0 ? " pos" : sc < 0 ? " neg" : "") +
+        '" data-vscore="' + p.id + '">' + sc + '</span>' +
+      '<button type="button" class="votebtn down' + (mine === -1 ? " on" : "") +
+        '" data-vote="' + p.id + '" data-v="-1" ' +
+        'aria-label="Voto negativo">▼</button>' +
+    '</div>';
+
+}
+
+function applyVoteUi(id, mine, score){
+
+  var sc = Number(score) || 0;
+
+  document.querySelectorAll('[data-votebox="' + id + '"]').forEach(function(box){
+    var up = box.querySelector(".votebtn.up");
+    var down = box.querySelector(".votebtn.down");
+    var num = box.querySelector(".vnum");
+    if(up) up.classList.toggle("on", mine === 1);
+    if(down) down.classList.toggle("on", mine === -1);
+    if(num){
+      num.textContent = sc;
+      num.classList.toggle("pos", sc > 0);
+      num.classList.toggle("neg", sc < 0);
+    }
+  });
+
+}
+
+function handleVote(el){
+
+  var id = Number(el.getAttribute("data-vote"));
+  var v = Number(el.getAttribute("data-v"));
+  var s = getSession();
+
+  if(!s){
+    location.href = "auth.html?next=" +
+      encodeURIComponent("forum.html" + location.hash);
+    return;
+  }
+
+  var p = byId(id);
+
+  if(!p)
+    return;
+
+  var key = String(id);
+  var oldMine = myVotes[key] || 0;
+  var newMine = oldMine === v ? 0 : v;
+  var oldScore = Number(p.score) || 0;
+  var newScore = oldScore - oldMine + newMine;
+
+  // optimista
+  if(newMine)
+    myVotes[key] = newMine;
+  else
+    delete myVotes[key];
+  applyVoteUi(id, newMine, newScore);
+
+  sb.rpc("forum_vote",{
+    p_token: s.token,
+    p_id: id,
+    p_value: v
+  }).then(function(r){
+
+    if(r.error){
+      console.error(r.error);
+      ECL.toast(r.error.message || "Erro ao votar.", "err");
+      // reverte
+      if(oldMine)
+        myVotes[key] = oldMine;
+      else
+        delete myVotes[key];
+      applyVoteUi(id, oldMine, oldScore);
+      return;
+    }
+
+    p.score = r.data.score;
+
+    if(r.data.mine)
+      myVotes[key] = r.data.mine;
+    else
+      delete myVotes[key];
+
+    applyVoteUi(id, r.data.mine || 0, r.data.score);
+
+  }).catch(function(){
+    ECL.toast("Erro de rede.", "err");
+    if(oldMine)
+      myVotes[key] = oldMine;
+    else
+      delete myVotes[key];
+    applyVoteUi(id, oldMine, oldScore);
+  });
+
+}
+
+/* cartão de tópico (feed e lista) */
+function postCard(p, when){
+
+  var n = descendants(p.id);
+  var tid = Number(p.branch_id) || 0;
+  var name = teacherById(p.teacher_id);
+
+  var ex = String(p.content || "").replace(/\s+/g, " ").trim();
+
+  if(ex.length > 160)
+    ex = ex.slice(0, 160).replace(/\s+\S*$/, "").trim() + "…";
+
+  return '<div class="postcard" data-open="#topico-' + p.id + '">' +
+    voteHtml(p) +
+    '<div class="pcbody">' +
+      '<div class="pcmeta-top">' +
+        newDot(when || p.created_at) +
+        (p.pinned ? '<span class="pinchip">fixado</span> ' : "") +
+        '<a class="tlink" href="#topico-' + p.id + '">' +
+          esc(p.title) +
+        '</a> ' +
+        '<span class="tag">' + esc(branchName(tid)) + '</span>' +
+        (name
+          ? '<a class="tag" href="teacher.html?id=' + name.id + '">' +
+              esc(name.name) +
+            '</a>'
+          : "") +
+      '</div>' +
+      '<div class="fsub" style="margin-top:4px">' +
+        authorHtml(p) + ' · ' + esc(fmtWhen(when || p.created_at)) +
+      '</div>' +
+      (ex ? '<div class="texsum">' + esc(ex) + '</div>' : "") +
+      '<div class="fsub pcfoot">' +
+        n + ' resposta' + (n === 1 ? "" : "s") +
+      '</div>' +
+    '</div>' +
+  '</div>';
+
+}
+
 function renderHome(){
 
   var stat = buildStats();
@@ -1094,27 +1402,28 @@ function renderHome(){
     return { id:Number(b.id), name:b.name };
   }));
 
-  $("homeRows").innerHTML = items.map(function(it){
+  // comunidades (sidebar)
+  $("commList").innerHTML = items.map(function(it){
 
     var st = stat.branches[it.id] ||
       { topics:0, msgs:0, last:null, lastPost:null };
 
-    var last = st.last
-      ? '<span class="hide-xs">' + shortAuthor(st.lastPost) + ' · </span>' +
-        esc(fmtWhen(st.last))
-      : "—";
-
-    return '<tr data-open="#comunidade-' + it.id + '">' +
-      '<td><a class="tlink" href="#comunidade-' + it.id + '">' +
+    return '<div class="commrow" data-open="#comunidade-' + it.id + '">' +
+      '<a class="tlink" href="#comunidade-' + it.id + '">' +
         esc(it.name) +
-      '</a></td>' +
-      '<td class="num">' + st.topics + '</td>' +
-      '<td class="num col-msgs">' + st.msgs + '</td>' +
-      '<td class="fsub nowrap">' + last + '</td>' +
-    '</tr>';
+      '</a>' +
+      '<div class="fsub">' +
+        st.topics + ' tópico' + (st.topics === 1 ? "" : "s") +
+        ' · ' + st.msgs + ' mensagem' + (st.msgs === 1 ? "" : "s") +
+      '</div>' +
+      (st.last
+        ? '<div class="fsub">' + esc(fmtWhen(st.last)) + '</div>'
+        : "") +
+    '</div>';
 
   }).join("");
 
+  // feed: últimos tópicos por última atividade
   var rec = Object.keys(stat.roots).map(function(rid){
     var rs = stat.roots[rid];
     return { p:byId(Number(rid)), last:rs.last, lastPost:rs.lastPost };
@@ -1122,38 +1431,14 @@ function renderHome(){
     return x.p && !x.p.parent_id;
   }).sort(function(a,b){
     return String(b.last).localeCompare(String(a.last));
-  }).slice(0, 10);
+  }).slice(0, 15);
 
-  var recEmpty = rec.length
+  $("feedState").innerHTML = rec.length
     ? ""
     : '<div class="state">Ainda não há atividade recente.</div>';
 
-  $("recentState").innerHTML = recEmpty;
-  $("recentSheet").classList.toggle("hide", !rec.length);
-
-  $("recentRows").innerHTML = rec.map(function(x){
-
-    var t = x.p;
-    var n = descendants(t.id);
-    var tid = Number(t.branch_id) || 0;
-
-    return '<tr data-open="#topico-' + t.id + '">' +
-      '<td>' +
-        newDot(x.last) +
-        (t.pinned ? '<span class="pinchip">fixado</span> ' : "") +
-        '<a class="tlink" href="#topico-' + t.id + '">' +
-          esc(t.title) +
-        '</a> ' +
-        '<span class="tag">' + esc(branchName(tid)) + '</span> ' +
-        '<span class="fsub">· ' + n + ' resposta' +
-          (n === 1 ? "" : "s") + '</span>' +
-      '</td>' +
-      '<td class="fsub nowrap" style="text-align:right">' +
-        '<span class="hide-xs">' + shortAuthor(t) + ' · </span>' +
-        esc(fmtWhen(x.last)) +
-      '</td>' +
-    '</tr>';
-
+  $("feedRows").innerHTML = rec.map(function(x){
+    return postCard(x.p, x.last);
   }).join("");
 
   renderGlobal();
@@ -1173,7 +1458,7 @@ function renderList(){
     $("lCounts").textContent = "";
     $("listState").innerHTML =
       '<div class="state">Comunidade não encontrada.</div>';
-    $("listSheet").classList.add("hide");
+    $("listRows").innerHTML = "";
     return;
 
   }
@@ -1214,6 +1499,18 @@ function renderList(){
     if(pa !== pb)
       return pb - pa;
 
+    // fixados primeiro em TODOS os modos; depois o seletor
+    if(listSort === "novos")
+      return String(b.created_at).localeCompare(String(a.created_at));
+
+    if(listSort === "top"){
+      var sa = Number(a.score) || 0;
+      var sbv = Number(b.score) || 0;
+      if(sa !== sbv)
+        return sbv - sa;
+      return String(b.created_at).localeCompare(String(a.created_at));
+    }
+
     var la = stat.roots[Number(a.id)] ? stat.roots[Number(a.id)].last : a.created_at;
     var lb = stat.roots[Number(b.id)] ? stat.roots[Number(b.id)].last : b.created_at;
 
@@ -1232,48 +1529,18 @@ function renderList(){
         : "Ainda não há publicações. Cria a primeira!") +
       '</div>';
 
-    $("listSheet").classList.add("hide");
+    $("listRows").innerHTML = "";
     return;
 
   }
 
   $("listState").innerHTML = "";
-  $("listSheet").classList.remove("hide");
 
   $("listRows").innerHTML = rows.map(function(t){
 
-    var n = descendants(t.id);
-    var name = teacherById(t.teacher_id);
     var rs = stat.roots[Number(t.id)] || { last:t.created_at, lastPost:t };
 
-    var ex = String(t.content || "").replace(/\s+/g, " ").trim();
-
-    if(ex.length > 160)
-      ex = ex.slice(0, 160).replace(/\s+\S*$/, "").trim() + "…";
-
-    return '<tr data-open="#topico-' + t.id + '">' +
-      '<td>' +
-        newDot(rs.last) +
-        (t.pinned ? '<span class="pinchip">fixado</span> ' : "") +
-        '<a class="tlink" href="#topico-' + t.id + '">' +
-          esc(t.title) +
-        '</a> ' +
-        (
-          name
-          ? '<a class="tag" href="teacher.html?id=' + name.id + '">' +
-            esc(name.name) +
-            '</a>'
-          : ""
-        ) +
-        (ex ? '<div class="texsum">' + esc(ex) + '</div>' : "") +
-      '</td>' +
-      '<td class="hide-xs">' + authorHtml(t) + '</td>' +
-      '<td class="num">' + n + '</td>' +
-      '<td class="fsub nowrap">' +
-        '<span class="hide-xs">' + shortAuthor(rs.lastPost) + ' · </span>' +
-        esc(fmtWhen(rs.last)) +
-      '</td>' +
-    '</tr>';
+    return postCard(t, rs.last);
 
   }).join("");
 
@@ -1307,15 +1574,11 @@ function editorHtml(p){
 
 }
 
-function cmtRow(c, tid){
+function cmtNode(c, tid, depth){
 
-  var parent = c.parent_id ? byId(c.parent_id) : null;
-
-  var ref = parent && Number(c.parent_id) !== Number(tid)
-    ? '<span class="ref">→ responder a <b>' +
-        shortAuthor(parent) +
-      '</b></span>'
-    : "";
+  var grand = kidsOf(c.id).sort(function(a,b){
+    return String(a.created_at).localeCompare(String(b.created_at));
+  });
 
   var del = canDel(c)
     ? ' · <button class="delete mini" data-del="' + c.id + '">apagar</button>'
@@ -1325,33 +1588,95 @@ function cmtRow(c, tid){
     ? ' · <button class="abtn mini" data-edit="' + c.id + '">editar</button>'
     : "";
 
+  var report = !canEdit(c)
+    ? ' · <button class="abtn mini" data-report="post:' + c.id +
+        '">denunciar</button>'
+    : "";
+
+  var collapseBtn = grand.length
+    ? ' · <button class="abtn mini" data-collapse="' + c.id + '">' +
+        (collapsed[c.id]
+          ? "mostrar " + descendants(c.id)
+          : "ocultar") +
+      '</button>'
+    : "";
+
+  var box = replyTo[tid] === Number(c.id)
+    ? threadBoxHtml(tid, c.id)
+    : "";
+
+  var kidsHtml = grand.length
+    ? '<div class="kids' + (collapsed[c.id] ? " hide" : "") +
+        '" data-kids="' + c.id + '">' +
+        grand.map(function(g){
+          return depth < 10
+            ? cmtNode(g, tid, depth + 1)
+            : cmtFlat(g, tid);
+        }).join("") +
+      '</div>'
+    : "";
+
   return '<div class="cmt" data-post="' + c.id + '">' +
-    ref +
-    '<div class="pmeta">' +
-      authorHtml(c) +
-      ' · ' +
-      fmtWhen(c.created_at) +
-      (branchReplyable(tid)
-        ? ' · <button class="abtn mini" data-reply="' + c.id +
-            '" data-topic="' + tid + '">responder</button>'
-        : "") +
-      edit +
-      del +
+    voteHtml(c) +
+    '<div class="cmain">' +
+      '<div class="pmeta">' +
+        authorHtml(c) +
+        ' · ' +
+        fmtWhen(c.created_at) +
+        (branchReplyable(tid)
+          ? ' · <button class="abtn mini" data-reply="' + c.id +
+              '" data-topic="' + tid + '">responder</button>'
+          : "") +
+        edit +
+        del +
+        report +
+        collapseBtn +
+      '</div>' +
+      (editId === Number(c.id)
+        ? editorHtml(c)
+        : '<div class="cbody">' +
+            esc(c.content) +
+          '</div>') +
+      box +
+      kidsHtml +
     '</div>' +
-    (editId === Number(c.id)
-      ? editorHtml(c)
-      : '<div class="cbody">' +
-          esc(c.content) +
-        '</div>') +
   '</div>';
 
 }
 
-function threadBoxHtml(t){
+/* profundidade máxima: comentário sem filhos aninhados */
+function cmtFlat(c, tid){
+
+  var edit = canEdit(c)
+    ? ' · <button class="abtn mini" data-edit="' + c.id + '">editar</button>'
+    : "";
+
+  var report = !canEdit(c)
+    ? ' · <button class="abtn mini" data-report="post:' + c.id +
+        '">denunciar</button>'
+    : "";
+
+  return '<div class="cmt" data-post="' + c.id + '">' +
+    '<div class="cmain">' +
+      '<div class="pmeta">' +
+        authorHtml(c) +
+        ' · ' +
+        fmtWhen(c.created_at) +
+        edit +
+        report +
+      '</div>' +
+      '<div class="cbody">' + esc(c.content) + '</div>' +
+    '</div>' +
+  '</div>';
+
+}
+
+/* caixa de resposta — renderizada DENTRO do nó alvo (OP ou comentário) */
+function threadBoxHtml(tid, targetId){
 
   var s = getSession();
 
-  if(s && !branchReplyable(t.id)){
+  if(s && !branchReplyable(tid)){
 
     return '<div class="mut" style="margin-top:12px">' +
         'Não tens permissões para responder nesta comunidade.' +
@@ -1361,28 +1686,28 @@ function threadBoxHtml(t){
 
   if(s){
 
-    var target = replyTo[t.id] || t.id;
+    var target = Number(targetId) || Number(tid);
     var tp = byId(target);
 
-    var ctx = replyTo[t.id] && tp
+    var ctx = target !== Number(tid) && tp
       ? '<div class="mut" style="margin-bottom:4px">' +
           'A responder a <b>' +
           (profById(tp.user_id)
             ? esc(profById(tp.user_id).username)
             : esc(tp.author_name || "Anónimo")) +
           '</b> · ' +
-          '<button class="abtn mini" data-cancelreply="' + t.id +
+          '<button class="abtn mini" data-cancelreply="' + tid +
             '">cancelar</button>' +
         '</div>'
       : "";
 
     return '<div class="rbox">' +
         ctx +
-        '<textarea data-rpbody="' + t.id + '" rows="2" maxlength="2000" ' +
+        '<textarea data-rpbody="' + tid + '" rows="2" maxlength="2000" ' +
           'placeholder="Comentar…"></textarea>' +
         '<div>' +
-          '<button class="mini" data-rpsend="' + t.id + '">Enviar</button>' +
-          '<span class="msg" data-rpmsg="' + t.id + '"></span>' +
+          '<button class="mini" data-rpsend="' + tid + '">Enviar</button>' +
+          '<span class="msg" data-rpmsg="' + tid + '"></span>' +
         '</div>' +
       '</div>';
 
@@ -1391,7 +1716,7 @@ function threadBoxHtml(t){
   return '<div class="mut" style="margin-top:12px">' +
       'Inicia sessão para comentar. ' +
       '<a href="auth.html?next=' +
-        encodeURIComponent("forum.html#topico-" + t.id) +
+        encodeURIComponent("forum.html#topico-" + tid) +
       '">Entrar ou criar conta</a>.' +
     '</div>';
 
@@ -1429,14 +1754,25 @@ function renderThread(){
     ? ' · <button class="abtn mini" data-edit="' + t.id + '">editar</button>'
     : "";
 
-  var kids = descList(t.id).sort(function(a,b){
-    return String(b.created_at).localeCompare(String(a.created_at));
+  var report = !canEdit(t)
+    ? ' · <button class="abtn mini" data-report="post:' + t.id +
+        '">denunciar</button>'
+    : "";
+
+  // caixa padrão (responder ao tópico) fica sob o OP; quando o alvo é
+  // um comentário, a caixa é renderizada dentro desse comentário
+  var opBox = replyTo[t.id]
+    ? ""
+    : threadBoxHtml(t.id, t.id);
+
+  var kids = kidsOf(t.id).sort(function(a,b){
+    return String(a.created_at).localeCompare(String(b.created_at));
   });
 
   var list = kids.length
     ? '<div class="sheet cmtlist">' +
         kids.map(function(c){
-          return cmtRow(c, t.id);
+          return cmtNode(c, t.id, 1);
         }).join("") +
       '</div>'
     : '<div class="state">Ainda não há comentários.</div>';
@@ -1449,45 +1785,54 @@ function renderThread(){
 
     '<div class="op sheet" data-post="' + t.id + '">' +
 
-      '<div class="ptitle">' +
-        (t.pinned ? '<span class="pinchip">fixado</span> ' : "") +
-        esc(t.title) +
+      voteHtml(t, "lg") +
+
+      '<div class="opmain">' +
+
+        '<div class="ptitle">' +
+          (t.pinned ? '<span class="pinchip">fixado</span> ' : "") +
+          esc(t.title) +
+        '</div>' +
+
+        '<div class="pmeta">' +
+
+          (
+            bid
+            ? '<a class="tag" href="#comunidade-' + bid + '">' +
+                esc(branchName(bid)) +
+              '</a>'
+            : ""
+          ) +
+
+          (
+            name
+            ? '<a class="tag" href="teacher.html?id=' + name.id + '">' +
+                esc(name.name) +
+              '</a>'
+            : ""
+          ) +
+
+          '<span>' +
+            authorHtml(t) +
+            ' · ' +
+            fmtWhen(t.created_at) +
+          '</span>' +
+
+          del +
+          pin +
+          edit +
+          report +
+        '</div>' +
+
+        (editId === Number(t.id)
+          ? editorHtml(t)
+          : '<div class="pbody" style="margin-top:8px">' +
+              esc(t.content) +
+            '</div>') +
+
+        opBox +
+
       '</div>' +
-
-      '<div class="pmeta">' +
-
-        (
-          bid
-          ? '<a class="tag" href="#comunidade-' + bid + '">' +
-              esc(branchName(bid)) +
-            '</a>'
-          : ""
-        ) +
-
-        (
-          name
-          ? '<a class="tag" href="teacher.html?id=' + name.id + '">' +
-            esc(name.name) +
-            '</a>'
-          : ""
-        ) +
-
-        '<span>' +
-          authorHtml(t) +
-          ' · ' +
-          fmtWhen(t.created_at) +
-        '</span>' +
-
-        del +
-        pin +
-        edit +
-      '</div>' +
-
-      (editId === Number(t.id)
-        ? editorHtml(t)
-        : '<div class="pbody" style="margin-top:8px">' +
-            esc(t.content) +
-          '</div>') +
 
     '</div>' +
 
@@ -1495,9 +1840,7 @@ function renderThread(){
       n + ' comentário' + (n === 1 ? "" : "s") +
     '</div>' +
 
-    list +
-
-    threadBoxHtml(t);
+    list;
 
 }
 
@@ -1760,10 +2103,22 @@ function loadAll(){
 
       sel.value = prev;
 
-      renderRoute();
+      // votos do utilizador (estado inicial das setas)
+      var votesP = s
+        ? Promise.resolve(sb.rpc("my_votes",{ p_token: s.token }))
+            .catch(function(){ return { data: null }; })
+        : Promise.resolve({ data: null });
 
-      if(cur.v === "thread" && byId(cur.id))
-        scrollToPost(cur.id);
+      return votesP.then(function(vr){
+
+        myVotes = (vr && vr.data) || {};
+
+        renderRoute();
+
+        if(cur.v === "thread" && byId(cur.id))
+          scrollToPost(cur.id);
+
+      });
 
     });
 
@@ -1861,6 +2216,28 @@ $("q").oninput = function(){
     renderList();
 };
 
+$("listSort").addEventListener("click", function(e){
+
+  var b = e.target.closest("[data-sort]");
+
+  if(!b)
+    return;
+
+  listSort = b.getAttribute("data-sort");
+
+  Array.prototype.forEach.call(
+    this.querySelectorAll("[data-sort]"),
+    function(x){
+      var on = x === b;
+      x.classList.toggle("on", on);
+      x.setAttribute("aria-pressed", String(on));
+    }
+  );
+
+  renderList();
+
+});
+
 $("gq").oninput = function(){
   renderGlobal();
 };
@@ -1871,6 +2248,38 @@ ECL.onAuthChange = function(){
 };
 
 $("main").addEventListener("click", function(e){
+
+  var vb = e.target.closest("[data-vote]");
+
+  if(vb){
+    handleVote(vb);
+    return;
+  }
+
+  var cb = e.target.closest("[data-collapse]");
+
+  if(cb){
+    var cid = cb.getAttribute("data-collapse");
+    collapsed[cid] = !collapsed[cid];
+    var kidsEl = document.querySelector('[data-kids="' + cid + '"]');
+    if(kidsEl)
+      kidsEl.classList.toggle("hide", !!collapsed[cid]);
+    cb.textContent = collapsed[cid]
+      ? "mostrar " + descendants(Number(cid))
+      : "ocultar";
+    return;
+  }
+
+  var rb = e.target.closest("[data-report]");
+
+  if(rb){
+    var rp = rb.getAttribute("data-report").split(":");
+    ECL.report(rp[0], Number(rp[1])).then(function(reason){
+      if(reason)
+        rb.classList.add("hide");
+    });
+    return;
+  }
 
   var op = e.target.closest("[data-open]");
 

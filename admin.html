@@ -512,6 +512,14 @@ display:inline-flex;
                 Moderação
             </button>
 
+            <button
+                class="tab"
+                data-min="mod"
+                onclick="openTab('reportsTab',this)"
+            >
+                Denúncias
+            </button>
+
         </div>
 
 
@@ -888,6 +896,30 @@ display:inline-flex;
 
         </div>
 
+
+        <!-- DENÚncias (conteúdo já publicado reportado) -->
+
+        <div id="reportsTab" class="tab-content">
+
+            <div class="card">
+
+                <h2>Denúncias</h2>
+
+                <div id="reportsList">
+                    A carregar...
+                </div>
+
+                <div class="message">
+                    Denúncias abertas sobre avaliações e mensagens já
+                    publicadas. “Fechar” arquiva sem mexer no conteúdo;
+                    “Apagar” remove o conteúdo (com confirmação).
+                    Tudo fica no Registo (quem decidiu).
+                </div>
+
+            </div>
+
+        </div>
+
     </div>
 
 </div>
@@ -1143,6 +1175,9 @@ function openTab(id,button){
     if(id === "modQueueTab")
         loadModQueue();
 
+    if(id === "reportsTab")
+        loadReports();
+
 }
 
 
@@ -1156,6 +1191,7 @@ var AUDIT_LABEL = {
     rating_edit_publish: "Avaliação editada e publicada",
     post_publish: "Publicação aprovada",
     post_edit_publish: "Publicação editada e publicada",
+    report_close: "Denúncia fechada",
     branch_create: "Comunidade criada",
     branch_access_update: "Permissões da comunidade",
     post_pin: "Tópico fixado/desafixado",
@@ -1515,6 +1551,206 @@ document.getElementById("modQueueList").addEventListener("click", async function
         box3.classList.add("hide");
         box3.removeAttribute("data-for");
         loadModQueue();
+        return;
+
+    }
+
+});
+
+
+/* DENÚNCIAS */
+
+var reportRows = [];
+
+var REPORT_REASON = {
+    spam: "Spam",
+    ofensas: "Ofensas ou assédio",
+    offtopic: "Fora do tema",
+    outros: "Outro"
+};
+
+async function loadReports(){
+
+    var el = document.getElementById("reportsList");
+    var s = getSession();
+
+    if(!configured || !sb || !s){
+        el.innerHTML =
+            '<div class="cellmut">Inicia sessão para ver as denúncias.</div>';
+        return;
+    }
+
+    el.textContent = "A carregar...";
+
+    var r = await sb.rpc("report_list",{ p_token: s.token });
+
+    if(r.error){
+
+        console.error(r.error);
+
+        if(isAuthErr(r.error)){
+            authFail();
+            return;
+        }
+
+        reportRows = [];
+
+        el.innerHTML = '<div class="cellmut">' +
+            esc(r.error.message || "Erro ao carregar as denúncias.") +
+            '</div>';
+
+        return;
+    }
+
+    reportRows = (r.data && r.data.rows) || [];
+
+    renderReports();
+
+}
+
+function reportBody(rw){
+
+    if(rw.target_type === "rating"){
+
+        if(!rw.rating)
+            return '<span class="cellmut">Avaliação já removida.</span>';
+
+        var rt = rw.rating;
+
+        return 'Clareza ' + esc(rt.clareza) +
+            ' · Apoio ' + esc(rt.apoio) +
+            ' · Justiça ' + esc(rt.justica) +
+            '<div class="cellmut">' + esc(rt.teacher) +
+            (rt.comment ? " — " + esc(rt.comment) : " — sem comentário") +
+            '</div>';
+
+    }
+
+    if(!rw.post)
+        return '<span class="cellmut">Mensagem já removida.</span>';
+
+    var fp = rw.post;
+    var ex = String(fp.content || "").replace(/\s+/g, " ").trim();
+
+    if(ex.length > 160)
+        ex = ex.slice(0, 160).replace(/\s+\S*$/, "").trim() + "…";
+
+    return (fp.title ? "<b>" + esc(fp.title) + "</b>" : "Resposta") +
+        '<div class="cellmut">' + esc(ex) + '</div>';
+
+}
+
+function renderReports(){
+
+    var el = document.getElementById("reportsList");
+
+    if(!reportRows.length){
+        el.innerHTML = '<div class="cellmut">Sem denúncias abertas.</div>';
+        return;
+    }
+
+    el.innerHTML =
+        '<div class="twrap"><table class="tbl">' +
+        '<thead><tr>' +
+        '<th>Denunciante</th>' +
+        '<th>Tipo</th>' +
+        '<th>Conteúdo</th>' +
+        '<th>Motivo</th>' +
+        '<th>Data</th>' +
+        '<th>Ações</th>' +
+        '</tr></thead><tbody>' +
+        reportRows.map(function(rw){
+
+            var tipo = rw.target_type === "rating" ? "Avaliação" : "Mensagem";
+            var href = rw.target_type === "rating"
+              ? (rw.rating ? "teacher.html?id=" + rw.rating.teacher_id : null)
+              : "forum.html#topico-" + rw.target_id;
+
+            return '<tr data-rid="' + rw.id + '">' +
+                '<td>' + esc(rw.reporter) + '</td>' +
+                '<td>' + tipo +
+                    (href
+                      ? '<div class="cellmut"><a href="' + href +
+                          '">ver</a></div>'
+                      : "") +
+                '</td>' +
+                '<td class="body">' + reportBody(rw) + '</td>' +
+                '<td>' + esc(REPORT_REASON[rw.reason] || rw.reason) + '</td>' +
+                '<td class="cellmut">' +
+                    esc(ECL.fmtDateTime(rw.created_at)) + '</td>' +
+                '<td class="actions">' +
+                    '<button data-rclose="' + rw.id + '">Fechar</button> ' +
+                    '<button class="delete" data-rdel="' + rw.id + '">' +
+                    'Apagar</button>' +
+                '</td>' +
+            '</tr>';
+
+        }).join("") +
+        '</tbody></table></div>';
+
+}
+
+document.getElementById("reportsList").addEventListener("click", async function(e){
+
+    var s = getSession();
+
+    if(!s)
+        return;
+
+    var cl = e.target.closest("[data-rclose]");
+
+    if(cl){
+
+        cl.disabled = true;
+
+        var r = await sb.rpc("report_decide",{
+            p_token: s.token,
+            p_id: Number(cl.getAttribute("data-rclose")),
+            p_action: "close"
+        });
+
+        cl.disabled = false;
+
+        if(r.error){
+            console.error(r.error);
+            ECL.toast(r.error.message || "Erro ao fechar a denúncia.", "err");
+            return;
+        }
+
+        ECL.toast("Denúncia fechada.");
+        loadReports();
+        return;
+
+    }
+
+    var dl = e.target.closest("[data-rdel]");
+
+    if(dl){
+
+        var ok = await ECL.askConfirm(
+            "Apagar o conteúdo denunciado? Não pode ser desfeito.");
+
+        if(!ok)
+            return;
+
+        dl.disabled = true;
+
+        var r2 = await sb.rpc("report_decide",{
+            p_token: s.token,
+            p_id: Number(dl.getAttribute("data-rdel")),
+            p_action: "delete"
+        });
+
+        dl.disabled = false;
+
+        if(r2.error){
+            console.error(r2.error);
+            ECL.toast(r2.error.message || "Erro ao apagar o conteúdo.", "err");
+            return;
+        }
+
+        ECL.toast("Conteúdo apagado.");
+        loadReports();
         return;
 
     }

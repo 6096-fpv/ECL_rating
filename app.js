@@ -275,6 +275,105 @@ window.ECL = (function(){
     });
   }
 
+  /* promise-based <dialog> option picker (motivos de denúncia etc.)
+     options: [[value, label], …] → resolve(value) ou null (cancelar) */
+  function askPick(title, options){
+    return new Promise(function(resolve){
+      var d = document.createElement("dialog");
+      d.className = "ecl-dialog";
+      var h = document.createElement("p");
+      h.textContent = title == null ? "" : String(title);
+      var list = document.createElement("div");
+      list.className = "ecl-pick";
+      function done(v){
+        try{ d.close(); }catch(e){}
+        if(d.parentNode)
+          d.parentNode.removeChild(d);
+        resolve(v);
+      }
+      (options || []).forEach(function(o){
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = o[1];
+        b.onclick = function(){ done(o[0]); };
+        list.appendChild(b);
+      });
+      var acts = document.createElement("div");
+      acts.className = "ecl-actions";
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "logout";
+      cancel.textContent = "Cancelar";
+      cancel.onclick = function(){ done(null); };
+      acts.appendChild(cancel);
+      d.appendChild(h);
+      d.appendChild(list);
+      d.appendChild(acts);
+      d.addEventListener("cancel", function(e){
+        e.preventDefault();
+        done(null);
+      });
+      document.body.appendChild(d);
+      d.showModal();
+      var first = list.querySelector("button");
+      if(first)
+        first.focus();
+    });
+  }
+
+  /* denúncia de conteúdo (avaliação/post): escolhe o motivo e envia.
+     resolve(reason) no sucesso, null em cancelo/erro */
+  var REPORT_REASONS = [
+    ["spam", "Spam"],
+    ["ofensas", "Ofensas ou assédio"],
+    ["offtopic", "Fora do tema"],
+    ["outros", "Outro"]
+  ];
+
+  function report(type, id){
+
+    var s = getSession();
+
+    if(!s){
+      var back = location.pathname.split("/").pop() +
+        location.search + location.hash;
+      location.href = "auth.html?next=" + encodeURIComponent(back);
+      return Promise.resolve(null);
+    }
+
+    if(!sb)
+      return Promise.resolve(null);
+
+    return askPick("Motivo da denúncia", REPORT_REASONS).then(function(reason){
+
+      if(!reason)
+        return null;
+
+      return sb.rpc("report_create",{
+        p_token: s.token,
+        p_target_type: type,
+        p_target_id: id,
+        p_reason: reason
+      }).then(function(r){
+
+        if(r.error){
+          console.error(r.error);
+          toast(r.error.message || "Erro ao denunciar.", "err");
+          return null;
+        }
+
+        toast("Denúncia enviada. Obrigado.");
+        return reason;
+
+      }).catch(function(){
+        toast("Erro de rede.", "err");
+        return null;
+      });
+
+    });
+
+  }
+
   var CACHE_TTL = 300000;
   var CACHE_MAX = 8;
 
@@ -357,6 +456,8 @@ window.ECL = (function(){
     fireAuthChange: fireAuthChange,
     toast: toast,
     askConfirm: askConfirm,
+    askPick: askPick,
+    report: report,
     paintNews: paintNews,
     getSeen: getSeen,
     stampSeen: stampSeen,

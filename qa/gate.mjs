@@ -899,7 +899,10 @@ for(const [w,h] of widths){
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate", role: "user", id: "u1", email: "gate@eclisboa.net"
     })));
+  // sem cache vivo: os stubs abaixo têm de servir teacher+comentários
+  await browserPage.evaluate(() => localStorage.removeItem("ecl-cache"));
   const rpcHits = [];
+  const reportHits = [];
   const onReq = req => {
     const u = req.url();
     if(u.includes("/rpc/rating_create")){
@@ -911,6 +914,37 @@ for(const [w,h] of widths){
       } else {
         req.respond({ status: 204, headers: CORS });
       }
+      return;
+    }
+    if(u.includes("/rpc/report_create")){
+      if(req.method() === "POST"){
+        reportHits.push(JSON.parse(req.postData() || "{}"));
+        req.respond({ status: 200, headers: CORS,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }) });
+      } else {
+        req.respond({ status: 204, headers: CORS });
+      }
+      return;
+    }
+    if(u.includes("/rest/v1/teachers")){
+      req.respond({ status: 200, headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify([{ id: 1, name: "Helga Duarte",
+          subject: "Matemática" }]) });
+      return;
+    }
+    if(u.includes("/rest/v1/ratings")){
+      req.respond({ status: 200, headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify([
+          { id: 101, teacher_id: 1, user_id: "u2", clareza: 5, apoio: 4,
+            justica: 3, comment: "Comentário de outra pessoa",
+            created_at: "2026-10-10T10:00:00Z" },
+          { id: 102, teacher_id: 1, user_id: "u1", clareza: 3, apoio: 3,
+            justica: 4, comment: "Meu próprio comentário",
+            created_at: "2026-10-11T10:00:00Z" }
+        ]) });
       return;
     }
     if(u.includes("/rest/v1/") || u.includes("/rpc/")){
@@ -970,6 +1004,40 @@ for(const [w,h] of widths){
         rpcHits[0].p_comment === "que merda de aula",
       JSON.stringify({ msg: v2.msg, rpc: rpcHits.length,
         comments: rpcHits.map(h => h.p_comment) }));
+
+    // denúncia: botão só em comentário alheio (o meu fica oculto)
+    const rb = await browserPage.evaluate(() => ({
+      all: document.querySelectorAll("#comments [data-report]").length,
+      other: document.querySelectorAll('#comments [data-report="rating:101"]').length,
+      own: document.querySelectorAll('#comments [data-report="rating:102"]').length
+    }));
+    log("teacher report button (own hidden)",
+      rb.all === 1 && rb.other === 1 && rb.own === 0, JSON.stringify(rb));
+
+    // askPick com os 4 motivos
+    await browserPage.click('#comments [data-report="rating:101"]');
+    await new Promise(r2 => setTimeout(r2, 300));
+    const pick = await browserPage.evaluate(() => {
+      const d = document.querySelector("dialog.ecl-dialog .ecl-pick");
+      return {
+        open: !!document.querySelector("dialog.ecl-dialog"),
+        opts: d ? Array.from(d.querySelectorAll("button")).map(b => b.textContent) : []
+      };
+    });
+    log("teacher report askPick reasons",
+      pick.open && pick.opts.length === 4 &&
+        pick.opts[0] === "Spam" && /Ofensas/.test(pick.opts[1]) &&
+        /Fora do tema/.test(pick.opts[2]) && pick.opts[3] === "Outro",
+      JSON.stringify(pick));
+
+    // escolher "Spam" → payload report_create
+    await browserPage.click("dialog.ecl-dialog .ecl-pick button");
+    await new Promise(r2 => setTimeout(r2, 400));
+    const rep = reportHits[reportHits.length - 1];
+    log("teacher report_create payload",
+      rep && rep.p_target_type === "rating" && rep.p_target_id === 101 &&
+        rep.p_reason === "spam" && rep.p_token === "gate-fake",
+      JSON.stringify(rep));
   } finally {
     browserPage.off("request", onReq);
     await browserPage.setRequestInterception(false);
@@ -1650,6 +1718,20 @@ for(const [w,h] of widths){
       created_at: "2026-10-14T10:00:00Z" }
   ];
   const decided = [];
+  const reportDecided = [];
+  const stubReports = [
+    { id: 1, target_type: "rating", target_id: 11, reason: "spam",
+      created_at: "2026-10-15T09:00:00Z", reporter: "ana",
+      rating: { teacher: "Helga Duarte", teacher_id: 1, author: "gate",
+        author_id: "u1", clareza: 5, apoio: 5, justica: 3,
+        comment: "Excelente" },
+      post: null },
+    { id: 2, target_type: "post", target_id: 1, reason: "ofensas",
+      created_at: "2026-10-15T10:00:00Z", reporter: "ana",
+      rating: null,
+      post: { content: "mensagem ofensiva no tópico", title: "Dúvida",
+        parent_id: null, author: "gate", author_id: "u1" } }
+  ];
   const sessionData = {
     token: "gate-fake", exp: Math.floor(Date.now() / 1000) + 3600,
     username: "gate", role: "owner", id: "u1", email: "gate@eclisboa.net",
@@ -1681,6 +1763,13 @@ for(const [w,h] of widths){
         decided.push(body);
         return json(JSON.stringify({ id: 99, action: body.p_content
           ? "post_edit_publish" : "post_publish" }));
+      }
+      if(fn === "report_list") return json(JSON.stringify({ rows: stubReports }));
+      if(fn === "report_decide"){
+        let body = {};
+        try{ body = JSON.parse(req.postData() || "{}"); }catch(e){}
+        reportDecided.push(body);
+        return json(JSON.stringify({ ok: true, action: body.p_action }));
       }
       return json(JSON.stringify({}));
     }
@@ -1726,7 +1815,7 @@ for(const [w,h] of widths){
       ]
     }));
     log("admin panel enters (owner)",
-      panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 9 && panel.tabsVisible,
+      panel.admin && panel.loginHidden && panel.noPermsHidden && panel.tabs === 10 && panel.tabsVisible,
       JSON.stringify(panel));
     log("admin stats", panel.stats.join(",") === "30,2,1,1", panel.stats.join(","));
 
@@ -2134,12 +2223,53 @@ for(const [w,h] of widths){
         dEdit.p_content === "conteudo corrigido pelo gate",
       JSON.stringify(dEdit));
 
-    // audit labels cover the four new actions
+    // audit labels cover the queue + report actions
     const mqSrc = fs.readFileSync(path.join(BASE, "admin.html"), "utf8");
     log("admin audit labels for queue actions",
       /rating_publish/.test(mqSrc) && /rating_edit_publish/.test(mqSrc) &&
-        /post_publish/.test(mqSrc) && /post_edit_publish/.test(mqSrc),
+        /post_publish/.test(mqSrc) && /post_edit_publish/.test(mqSrc) &&
+        /report_close/.test(mqSrc),
       "");
+
+    // Denúncias tab: rows + Fechar + Apagar (com confirmação)
+    await browserPage.click('[onclick*="openTab(\'reportsTab\'"]');
+    await new Promise(r => setTimeout(r, 350));
+    const rp = await browserPage.evaluate(() => ({
+      active: document.getElementById("reportsTab").classList.contains("active"),
+      rows: document.querySelectorAll("#reportsList tbody tr").length,
+      reporter: ((document.querySelector("#reportsList tbody tr td") || {}).textContent || "").trim(),
+      body: (document.getElementById("reportsList") || {}).textContent || "",
+      close: document.querySelectorAll("[data-rclose]").length,
+      del: document.querySelectorAll("[data-rdel]").length
+    }));
+    log("admin reports tab + rows",
+      rp.active && rp.rows === 2 && rp.reporter === "ana" &&
+        /Spam/.test(rp.body) && /Ofensas ou assédio/.test(rp.body) &&
+        /Helga Duarte/.test(rp.body) && /mensagem ofensiva/.test(rp.body) &&
+        rp.close === 2 && rp.del === 2,
+      JSON.stringify(rp));
+
+    // Fechar → payload p_action=close
+    await browserPage.click('[data-rclose="1"]');
+    await new Promise(r => setTimeout(r, 400));
+    const rClose = reportDecided[reportDecided.length - 1];
+    log("admin report close payload",
+      rClose && rClose.p_id === 1 && rClose.p_action === "close" &&
+        rClose.p_token === "gate-fake",
+      JSON.stringify(rClose));
+
+    // Apagar → askConfirm → confirmar → payload p_action=delete
+    await browserPage.click('[data-rdel="2"]');
+    await new Promise(r => setTimeout(r, 250));
+    const dlgOpen = await browserPage.evaluate(() =>
+      !!document.querySelector("dialog.ecl-dialog .ecl-ok"));
+    log("admin report delete asks confirm", dlgOpen, String(dlgOpen));
+    await browserPage.click("dialog.ecl-dialog .ecl-ok");
+    await new Promise(r => setTimeout(r, 400));
+    const rDel = reportDecided[reportDecided.length - 1];
+    log("admin report delete payload",
+      rDel && rDel.p_id === 2 && rDel.p_action === "delete",
+      JSON.stringify(rDel));
 
     // add teacher form
     await browserPage.click('[onclick*="openTab(\'addTeacher\'"]');

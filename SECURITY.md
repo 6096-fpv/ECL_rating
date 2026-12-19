@@ -74,6 +74,24 @@ Last audit: 2026-10-21 (static client + Supabase backend).
 - Google provider setup (client id/secret, redirect URL) lives in the
   Supabase dashboard — outside this repository.
 
+### Denúncias (reports)
+
+- `public.reports` (RLS on, no policies, no grants): one open report
+  per `(reporter, target_type, target_id)` — re-reporting replaces the
+  reason/timestamp. Targets are published `ratings` / `forum_posts`.
+- `report_create` (token + `need_email` + mute/ban checks): validates
+  type/reason/target, rejects self-reports, upserts the open row.
+  Creation is not audited (queue item, not a moderation decision).
+- `report_list` / `report_decide`: `require_min_role('mod')`. The list
+  returns open rows with reporter + target preview (missing targets
+  render as already-removed). Decisions: `close` (resolve only) or
+  `delete` (removes the target with the **same thread hierarchy as
+  `forum_delete`** — a moderator cannot delete a moderator+' post —
+  and resolves every open report on that target). Both decisions write
+  `mod_log` (`report_close`, or the existing `rating_delete` /
+  `forum_delete` with `report`/`reason` in detail), so the Registo
+  tab/CSV shows **who** decided.
+
 ## Authorization
 
 - Roles: `user` < `media` < `moderator` < `admin` < `owner`

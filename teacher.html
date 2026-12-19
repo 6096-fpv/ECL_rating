@@ -673,6 +673,24 @@ $("cm").oninput = function(){
   $("cmLen").textContent = $("cm").value.length;
 };
 
+$("comments").addEventListener("click", function(e){
+
+  var rb = e.target.closest("[data-report]");
+
+  if(!rb)
+    return;
+
+  var parts = rb.getAttribute("data-report").split(":");
+
+  ECL.report(parts[0], Number(parts[1])).then(function(reason){
+
+    if(reason)
+      rb.classList.add("hide");
+
+  });
+
+});
+
 function showMissing(){
 
   $("loading").classList.add("hide");
@@ -744,6 +762,10 @@ function render(){
             ECL.tagHtml(tagMap[x.user_id])
           : "Anónimo";
 
+        var sR = getSession();
+        var canReport = !!x.user_id &&
+          !(sR && String(x.user_id) === String(sR.id));
+
         return '<div class="cm">' +
           '<div class="who">' + who + '</div>' +
           '<div class="txt">"' + esc(x.comment) + '"</div>' +
@@ -752,6 +774,10 @@ function render(){
           ' · Clareza ' + Number(x.clareza) +
           ' · Apoio ' + Number(x.apoio) +
           ' · Justiça ' + Number(x.justica) +
+          (canReport
+            ? ' · <button class="abtn mini" data-report="rating:' +
+                x.id + '">denunciar</button>'
+            : "") +
           '</div>' +
           '</div>';
 

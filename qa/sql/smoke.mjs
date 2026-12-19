@@ -468,6 +468,144 @@ check("login_google accepts confirmed linked email account",
 const gPost = await rpc("forum_create", gOk.token, "Topico goog", "ola a todos");
 check("google account can post", !!gPost.id, JSON.stringify(gPost));
 
+// ---------- denúncias (reports) ----------
+
+// conta sem email não reporta (need_email)
+await db.query(
+  "insert into private.site_users (username, pass_hash) " +
+  "values ('nobody1', crypt('senha1234', gen_salt('bf')))");
+const lNo = await rpc("login", "nobody1", "senha1234");
+await expectErr("report blocked without email",
+  () => rpc("report_create", lNo.token, "post", t1.id, "spam"),
+  /Associa um email/);
+
+await expectErr("report rejects bad target type",
+  () => rpc("report_create", lp.token, "banana", t1.id, "spam"),
+  /Tipo de denúncia inválido/);
+await expectErr("report rejects bad reason",
+  () => rpc("report_create", lp.token, "post", t1.id, "gostei"),
+  /Motivo inválido/);
+await expectErr("report rejects missing target",
+  () => rpc("report_create", lp.token, "rating", 999999, "spam"),
+  /Conteúdo inexistente/);
+await expectErr("report rejects own content",
+  () => rpc("report_create", laOk.token, "post", t1.id, "spam"),
+  /próprio conteúdo/);
+
+// ok + re-report atualiza motivo (mantém 1 aberta)
+const rep1 = await rpc("report_create", lp.token, "post", t1.id, "spam");
+check("report_create ok", rep1.ok === true, JSON.stringify(rep1));
+await rpc("report_create", lp.token, "post", t1.id, "ofensas");
+const repCnt = await db.query(
+  "select count(*)::int n, max(reason) r from public.reports " +
+  "where target_type = 'post' and target_id = $1 and resolved_at is null",
+  [t1.id]);
+check("re-report replaces (1 open, reason updated)",
+  repCnt.rows[0].n === 1 && repCnt.rows[0].r === "ofensas",
+  JSON.stringify(repCnt.rows[0]));
+
+// moderador não apaga tópico do owner (mesma hierarquia do forum_delete)
+const repRow = (await db.query(
+  "select id from public.reports where target_type = 'post' " +
+  "and target_id = $1 and resolved_at is null", [t1.id])).rows[0];
+await expectErr("report delete respects hierarchy (owner topic)",
+  () => rpc("report_decide", lb.token, repRow.id, "delete"),
+  /utilizadores normais/);
+
+// muted não reporta
+await db.query(
+  "update private.site_users set muted_until = now() + interval '1 hour' " +
+  "where username = 'bobby'");
+await expectErr("report blocked for muted user",
+  () => rpc("report_create", lb.token, "rating", rOk.id, "spam"),
+  /silenciado/);
+await db.query(
+  "update private.site_users set muted_until = null where username = 'bobby'");
+
+// report_list: só mod; payload com reporter + conteúdo
+await expectErr("report_list requires mod",
+  () => rpc("report_list", lp.token), /Sem permissões/);
+const rl = await rpc("report_list", lb.token);
+const rlRow = (rl.rows || []).find(
+  x => x.target_type === "post" && x.target_id === t1.id);
+check("report_list open rows with detail",
+  !!rlRow && rlRow.reporter === "plain1" && rlRow.reason === "ofensas" &&
+    rlRow.post && rlRow.post.content === "conteudo editado",
+  JSON.stringify(rlRow));
+
+// close → audit + decisão única
+const cl = await rpc("report_decide", lb.token, repRow.id, "close");
+check("report close", cl.ok === true && cl.action === "close",
+  JSON.stringify(cl));
+const logCl = await rpc("mod_log_list", lb.token);
+const clRow = (logCl.rows || []).find(r => r.action === "report_close");
+check("mod_log has report_close by mod",
+  !!clRow && clRow.actor === "bobby" && clRow.detail &&
+    clRow.detail.reason === "ofensas", JSON.stringify(clRow));
+await expectErr("report_decide rejects resolved",
+  () => rpc("report_decide", lb.token, repRow.id, "close"),
+  /já resolvida/);
+await expectErr("report_decide requires mod",
+  () => rpc("report_decide", lp.token, repRow.id, "close"),
+  /Sem permissões/);
+
+// delete de avaliação: apaga alvo e fecha TODAS as denúncias dele
+await rpc("report_create", lp.token, "rating", rOk.id, "spam");
+await rpc("report_create", lb.token, "rating", rOk.id, "outros");
+const openRep = await rpc("report_list", lb.token);
+const repRating = (openRep.rows || []).find(
+  x => x.target_type === "rating" && x.target_id === rOk.id);
+check("report_list rating row detail",
+  !!repRating && repRating.rating && repRating.rating.teacher === "Leg" &&
+    repRating.rating.author === "legacy1",
+  JSON.stringify(repRating));
+const del1 = await rpc("report_decide", lb.token, repRating.id, "delete");
+check("report delete rating",
+  del1.ok === true && del1.action === "delete", JSON.stringify(del1));
+const gone1 = await db.query(
+  "select count(*)::int n from public.ratings where id = $1", [rOk.id]);
+check("reported rating deleted", gone1.rows[0].n === 0,
+  JSON.stringify(gone1.rows[0]));
+const openLeft = await db.query(
+  "select count(*)::int n from public.reports " +
+  "where target_type = 'rating' and target_id = $1 and resolved_at is null",
+  [rOk.id]);
+check("all reports on target resolved", openLeft.rows[0].n === 0,
+  JSON.stringify(openLeft.rows[0]));
+const logD = await rpc("mod_log_list", lb.token);
+const delRow = (logD.rows || []).find(
+  r => r.action === "rating_delete" && r.detail &&
+    Number(r.detail.report) === Number(repRating.id));
+check("mod_log rating_delete carries report",
+  !!delRow && delRow.actor === "bobby" && delRow.detail.reason === "spam",
+  JSON.stringify(delRow));
+
+// delete de post de utilizador normal — moderador consegue
+const tNew = await rpc("forum_create", lp.token, "Topico denuncia",
+  "conteudo limpo");
+await rpc("report_create", laOk.token, "post", tNew.id, "spam");
+const open2 = await rpc("report_list", lb.token);
+const repPost = (open2.rows || []).find(
+  x => x.target_type === "post" && x.target_id === tNew.id);
+const del2 = await rpc("report_decide", lb.token, repPost.id, "delete");
+check("report delete normal post",
+  del2.ok === true && del2.action === "delete", JSON.stringify(del2));
+const gone2 = await db.query(
+  "select count(*)::int n from public.forum_posts where id = $1",
+  [tNew.id]);
+check("reported post deleted", gone2.rows[0].n === 0,
+  JSON.stringify(gone2.rows[0]));
+
+// RLS: sem leitura pública
+const repRls = await db.query(
+  "select relrowsecurity rl from pg_class where oid = 'public.reports'::regclass");
+check("reports RLS on", repRls.rows[0].rl === true,
+  JSON.stringify(repRls.rows[0]));
+const repPriv = await db.query(
+  "select has_table_privilege('anon', 'public.reports', 'select') as ok");
+check("anon cannot read reports", repPriv.rows[0].ok === false,
+  JSON.stringify(repPriv.rows[0]));
+
 await db.end();
 await ep.stop();
 
